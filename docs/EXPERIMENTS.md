@@ -1,52 +1,25 @@
-# First Hertz proof-of-concept experiments
+# Experiments
 
-These experiments are the first engineering gates. They should be implemented independently before broad language development.
+All experiments are proposals until a reproducible implementation and result are committed.
 
-## Experiment A — Native AOT
+## A — Minimal native Hertz executable
 
-Input concept:
+Goal: produce a standalone native executable that runs in an environment without CPython installed.
 
-```python
-def add(a: i64, b: i64) -> i64:
-    return a + b
-```
+Measure build reproducibility, startup, binary dependencies, target support and generated artifact size. Verify linked libraries and runtime dependency metadata; do not rely only on successful local execution.
 
-Requirements:
-- Parse and type-check the function.
-- Lower to typed IR.
-- Emit a native executable.
-- Run without CPython for this pure Hertz-only program.
-- Verify result, error diagnostics and debug information.
+## B — LLVM versus Cranelift backend spike
 
-## Experiment B — Python dependency interoperability
+Implement equivalent minimal control flow and integer operations. Compare compiler implementation effort, compile time, output correctness, runtime performance, binary size, debug support and target coverage. Do not select a backend based on a single benchmark.
 
-Input concept:
+## C — Typed Python subset frontend
 
-```python
-import numpy as np
+Define a small fixture corpus and lower supported constructs into the same typed IR as .hz. Unsupported dynamic features must produce diagnostics. The experiment must not execute CPython or use a Python interpreter fallback.
 
-def main() -> None:
-    values = np.array([1, 2, 3])
-    print(values * 2)
-```
+## D — Native Extension ABI
 
-Requirements:
-- Native Hertz entry point.
-- Initialize embedded CPython.
-- Import installed NumPy.
-- Preserve Python objects through the bridge.
-- Run on a documented supported environment.
-- Report that NumPy code runs through its existing Python/native runtime, not automatically as Hertz-native code.
+Bind a small CPython-independent C library. Test ABI negotiation, ownership, errors, callbacks, threading and allocator boundaries. Do not use CPython extension modules as Hertz plugins.
 
-## Experiment C — Python imports Hertz
+## E — Hertz Migration Engine
 
-Requirements:
-- Build a Hertz module with an exported function.
-- Import it from CPython.
-- Call it with supported primitive types.
-- Test invalid inputs, exceptions and object lifetime.
-- Document platform and ABI constraints.
-
-## Acceptance policy
-
-A prototype succeeds only when its tests pass on a clean environment and source revision is recorded. Performance results must include the benchmark methodology and equivalent reference implementation.
+Analyze dependency manifests and source without executing project code by default. Detect dynamic imports, eval/exec, reflection, monkey-patching, CPython C API use, extension modules and native libraries. Emit evidence-backed JSON and Markdown reports.

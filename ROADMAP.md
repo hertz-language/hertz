@@ -1,15 +1,7 @@
 # Hertz roadmap
 
-See [the detailed roadmap](docs/09-roadmap.md).
+The project roadmap is maintained in [docs/09-roadmap.md](docs/09-roadmap.md).
 
-- [ ] Research existing Python compilers and runtimes.
-- [ ] Finalize language specification and type system.
-- [ ] Compare LLVM and Cranelift.
-- [ ] Build minimal typed native compiler.
-- [ ] Embed CPython and import Python modules.
-- [ ] Add bidirectional Python/Hertz interoperability.
-- [ ] Validate pure-Python and native-extension packages.
-- [ ] Build CLI, packaging and debugging tools.
-- [ ] Establish reproducible benchmarks.
-- [ ] Optimize selected workloads.
-- [ ] Publish developer preview.
+Current version: 0.0.1 — experimental specification/prototype. The Rust workspace is a status CLI scaffold, not a compiler. No production runtime, native backend, parser, type checker or HME is implemented.
+
+Architectural invariant: Hertz executables must not embed, link, bundle, invoke or fall back to CPython. Python source support is a constrained typed subset. CPython extensions do not load directly.

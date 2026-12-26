@@ -1,62 +1,40 @@
-# 04 — Runtime architecture (proposal)
+# 04 — Independent runtime architecture
 
-## Recommended initial model: native Hertz + embedded CPython
-Hertz code is compiled to native code. Python modules and CPython extensions are accessed through an embedded CPython runtime in the same process.
+## Normative direction
 
-This provides the most practical route to ecosystem reuse, but it does not mean all imported Python code is native or interpreter-free.
+Hertz has an independently implemented runtime. A Hertz executable must not embed, link, bundle, launch, or silently fall back to CPython. This is a core architectural constraint.
 
-## Runtime components
-1. Native Hertz runtime.
-2. CPython initialization and lifecycle manager.
-3. Python import and module access bridge.
-4. Python object handles and reference management.
-5. Exception and traceback translation.
-6. Callback and function-call bridge.
-7. Async/event-loop integration.
-8. Native extension loading through the supported CPython environment.
-9. Thread-state and GIL management for conventional CPython builds.
+The runtime owns Hertz values, allocation and lifetime rules, exceptions, strings, collections, modules, I/O, concurrency primitives, and the standard library. Runtime behavior is specified independently of CPython internals.
 
-## Boundary rules
-- Python object identity must be preserved when passing handles across the boundary.
-- Reference ownership must be explicit and audited.
-- Do not reinterpret arbitrary Python object memory as native Hertz values.
-- Python exceptions must not be silently swallowed or translated into unrelated errors.
-- Python callbacks must obey CPython thread-state rules.
-- Re-entrant calls require tests.
-- Native Hertz threads must not use Python C API without the required interpreter/thread state.
-- The initial design should use conventional GIL-enabled CPython unless a separate free-threaded compatibility plan is proven.
+## Components
 
-## Three deployment modes to evaluate
+1. Value representation and object model.
+2. Allocation, ownership and lifetime management.
+3. Strings, numeric types and collections.
+4. Exception representation and stack traces.
+5. Module loading and package metadata.
+6. File, process and network I/O.
+7. Concurrency and async execution model.
+8. Native Extension ABI and capability boundaries.
+9. Platform abstraction and startup/shutdown.
 
-### A. Embedded CPython (recommended first)
-Native Hertz executable links or bundles CPython. Python packages run in-process.
+## Python boundary
 
-Pros: strongest practical ecosystem reuse and low call-boundary overhead compared with IPC.
-Cons: CPython remains a dependency; package and extension ABI/platform requirements remain.
+The .py frontend accepts only a documented subset and lowers supported constructs into Hertz semantics. It does not execute Python bytecode or delegate unsupported operations to CPython. Constructs dependent on CPython object layout, introspection, dynamic code execution, monkey-patching or CPython-specific APIs must be rejected, rewritten, or handled by an approved external service boundary.
 
-### B. Compile compatible Python modules
-A future compiler may compile a supported subset of Python modules. Dynamic or unsupported modules continue through CPython.
+Python packages are not automatically importable. Migration requires compatible source translation, a Hertz-native implementation, or a binding to an underlying CPython-independent native library. CPython extension modules do not load directly.
 
-Pros: potential reduction in interpreter execution.
-Cons: dynamic semantics, imports, reflection, native extensions and runtime features make full coverage difficult.
+## Native libraries
 
-### C. Separate Python process
-Hertz communicates with CPython over IPC.
+C, C++, Fortran, CUDA and other native libraries may be reused when they do not require CPython as their execution runtime. Binding layers use the Hertz Native Extension ABI. ABI stability, memory ownership, error propagation, threading and versioning must be specified and tested.
 
-Pros: isolation and independent lifecycle.
-Cons: serialization, latency, process management and callbacks. Not suitable as the default fine-grained interop mechanism.
+## Acceptance criteria
 
-## Object and memory strategy
-Start by keeping Python objects as CPython-managed objects. Native Hertz values use a separately specified representation. Boundary wrappers hold valid Python references and manage reference counts through the C API. Do not introduce a new moving garbage collector in the initial release.
+- A minimal Hertz executable starts without CPython installed.
+- Build metadata and dependency inspection prove no CPython linkage or runtime dependency.
+- Runtime tests cover allocation, lifetime, errors, module loading and shutdown.
+- Native extension tests validate ABI versioning and ownership rules.
 
-## Concurrency
-Document the GIL assumptions and all transitions. A Hertz native thread can run native code independently, but access to Python state requires the correct CPython thread-state and locking rules. Free-threaded CPython support should be a distinct compatibility target, not assumed.
+## Status
 
-## Open questions
-- Static versus dynamic libpython linking.
-- CPython version support and upgrade policy.
-- Subinterpreter support.
-- Free-threaded CPython support.
-- Async runtime integration.
-- Signal handling and process shutdown.
-- Packaging Python runtime and native extension dependencies.
+Proposal only. No production runtime or stable ABI is implemented in 0.0.1.

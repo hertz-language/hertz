@@ -1,53 +1,30 @@
 # 01 — Product vision
 
-## Definition
-Hertz is a statically typed, ahead-of-time compiled language designed for Python-like development and interoperability with the existing Python ecosystem.
+Hertz is a statically typed, ahead-of-time compiled language project designed around Python-inspired developer ergonomics and a native independent runtime.
 
 ## Problem
-Python offers excellent productivity, dynamic APIs and a broad ecosystem. CPU-bound Python-level execution can incur dynamic dispatch, object and interpreter overhead. Existing acceleration techniques help particular workload classes but introduce trade-offs in compatibility, typing, warm-up, deployment or supported language features.
 
-Hertz investigates a complementary path: typed code can compile to native machine code, while Python remains unchanged and usable through an interoperability runtime.
+Python's dynamic runtime and ecosystem make it productive, but arbitrary Python semantics are difficult to translate into predictable native code. A compiler cannot promise to preserve all dynamic behavior without a runtime that implements those semantics.
 
-## Product principles
-1. **Python is not modified.** Existing .py code retains its language semantics and workflow.
-2. **Hertz is statically typed.** Type correctness is checked before native compilation, with explicit boundaries for dynamic Python values.
-3. **Native compilation is the default for Hertz code.** The initial language target is AOT compilation, not an interpreter-only execution model.
-4. **The Python ecosystem is reused.** Do not rewrite established libraries merely to make them importable from Hertz.
-5. **Interop must be honest.** Python dependencies can still execute on CPython; a compiled Hertz executable may therefore bundle or depend on CPython.
-6. **Correctness before optimization.** Preserve observable behavior at boundaries and validate with differential tests.
-7. **Evidence before claims.** Compare equal algorithms, inputs, build modes and hardware.
+## Product direction
 
-## Intended users
-- Python developers with performance-sensitive components.
-- AI/ML and scientific-computing developers.
-- Backend and infrastructure engineers.
-- Teams wanting native deployment while retaining Python package access.
-- AI coding agents that benefit from explicit static types and compiler diagnostics.
+1. Native Hertz source uses .hz and enforced static typing.
+2. A .py frontend accepts a documented, statically analyzable subset and lowers it to the same typed IR where semantics align.
+3. Hertz compiles to native machine code through a backend-neutral IR.
+4. Hertz has an independently implemented runtime and standard library.
+5. No Hertz executable embeds, links, bundles, invokes, or falls back to CPython.
+6. Python package compatibility is a migration problem, not an automatic import guarantee.
+7. CPython-dependent binary extensions do not load directly. CPython-independent native libraries may be reused through the Hertz Native Extension ABI.
+8. The Hertz Migration Engine (HME) analyzes dependencies and unsupported runtime/language constructs and assists migration.
 
-## Goals
-- A usable statically typed language with Python-inspired syntax.
-- Native AOT compilation for Hertz-defined code.
-- Import and call Python modules through CPython interoperability.
-- Expose compiled Hertz modules to Python.
-- Support Python objects, exceptions, callbacks and async integration.
-- A compatibility suite for common pure-Python and native-extension packages.
-- Reproducible performance and memory benchmarks.
+## Non-goals for the initial prototype
 
-## Non-goals for initial versions
-- Complete independent reimplementation of CPython.
-- Universal native compilation of arbitrary Python code.
-- Automatic rewriting of every Python package.
-- Guaranteeing Rust performance on every workload.
-- Reimplementing NumPy, PyTorch, CUDA, or the Python standard library.
-- Removing CPython from applications that depend on arbitrary Python packages.
+- Arbitrary Python source compatibility.
+- CPython bytecode execution or CPython runtime fallback.
+- Loading CPython extension modules directly.
+- Claiming production compiler/runtime capability before implementation.
+- Unverified performance claims or universal package compatibility.
 
-## Success measures
-- Correct native execution for the supported Hertz language subset.
-- Demonstrated Python-to-Hertz and Hertz-to-Python calls.
-- Documented compatibility results for named package/version/platform combinations.
-- Stable error and exception translation.
-- Measured performance on pyperformance and domain-specific benchmarks.
-- No regression of Python source or behavior caused by adopting Hertz.
+## Current release
 
-## Product positioning
-Python stays Python. Hertz adds a statically typed native-compilation path that can work with Python rather than replacing its ecosystem.
+0.0.1 is an experimental specification and repository prototype. It includes a Rust workspace status CLI, architecture proposals, CI scaffolding, a static website, and a VS Code syntax-support extension. It does not include a parser, type checker, native backend, production runtime, stable extension ABI, or HME implementation.

@@ -1,58 +1,17 @@
-# 05 — Compiler architecture (proposal)
+# 05 — Compiler architecture
 
-## Pipeline
-1. Source loading and diagnostics.
-2. Lexer/parser and AST.
-3. Name resolution and import graph.
-4. Type checking and inference.
-5. Semantic lowering.
-6. Typed intermediate representation (IR).
-7. Optimization passes.
-8. LLVM or alternative backend lowering.
-9. Native object generation.
-10. Linking, runtime packaging and debug metadata.
+## Intended pipeline
 
-## Backend choice
-LLVM is the initial candidate because it offers mature optimization and multi-target native code generation. Cranelift should be evaluated as an alternative, particularly for compile speed and implementation complexity. Do not commit to a backend until a small benchmark spike compares generated code, compile time, debug support, target coverage and integration effort.
+Source loading -> .hz and supported .py frontends -> AST/source mapping -> name resolution/import graph -> static type checking -> typed HIR and backend-neutral IR -> optimization -> native backend -> object generation -> linking against the independent Hertz runtime -> reproducible packaging.
 
-## IR requirements
-The IR should represent:
-- Fixed-width numeric values.
-- Python arbitrary-precision integer operations.
-- Python object handles.
-- Calls into Python APIs.
-- Exceptions and control-flow edges.
-- Ownership/refcount operations at Python boundaries.
-- Generics after specialization or through runtime representations.
-- Async state machines or calls into a chosen async runtime.
-- Source locations for diagnostics and debugging.
+LLVM is the first backend candidate, not yet integrated or finally selected. A backend spike must compare LLVM and Cranelift on correctness, compile time, code quality, debug support, target coverage, binary size and implementation cost.
 
-## Optimization candidates
-- Constant folding and propagation.
-- Dead-code elimination.
-- Inlining.
-- Escape analysis where provable.
-- Bounds-check elimination where safe.
-- Devirtualization with valid assumptions.
-- Loop optimizations.
-- SIMD/vectorization.
-- Specialization of generic functions.
-- Link-time optimization.
+The .py frontend accepts a defined typed subset and emits explicit diagnostics for unsupported dynamic behavior. It must never execute CPython or silently delegate to it.
 
-Every transformation must preserve Hertz semantics. Floating-point reassociation and overflow assumptions require explicit language rules.
+The IR represents primitive and aggregate values, control flow, calls, errors, module boundaries, ownership/lifetime operations, source locations and native ABI calls. It must not encode CPython object handles or require CPython runtime services.
 
-## AOT and runtime behavior
-Pure Hertz programs should produce native executables without an interpreter. Hertz programs importing Python packages may embed or link CPython. This runtime dependency must be visible in build metadata and deployment output.
+Optimization candidates include constant folding, propagation, dead-code elimination, inlining, bounds-check elimination where proven safe, loop transformations, specialization, vectorization and link-time optimization. Every pass requires correctness tests.
 
-## Build modes
-- Debug: correctness, debug symbols, minimal optimization.
-- Release: optimized native output.
-- Release-size: optimize binary size.
-- Profile: instrumentation for benchmark-guided optimization.
+## Release honesty
 
-## Open questions
-- LLVM ORC JIT is not required for the initial AOT language; should it be a later optional tier?
-- Static or dynamic linking of runtime components?
-- Cross-compilation strategy?
-- LTO and PGO support?
-- Reproducible builds and deterministic artifacts?
+The current workspace is only a Rust scaffold. The CLI reports version and project status; it does not parse or compile Hertz programs.

@@ -1,29 +1,26 @@
 # Contributing to Hertz
 
-Hertz is in research and specification. Contributions should prioritize correctness, Python interoperability, clear semantics and reproducible performance evidence.
+Hertz is an experimental language specification and prototype. Contributions should prioritize precise semantics, independent-runtime constraints, static diagnostics, memory safety and reproducible evidence.
 
 ## Before contributing
-- Read the product vision and relevant language/runtime documents under docs/.
-- Check the decision log for open or accepted decisions.
+
+- Read the product vision and relevant documents under docs/.
+- Check the decision log for accepted constraints and open decisions.
 - Search existing issues before proposing duplicate work.
 
 ## Proposal requirements
-A language or runtime proposal should describe:
-1. Problem and motivation.
-2. Example source code and expected behavior.
-3. Alternatives considered.
-4. Python compatibility impact.
-5. Compiler/runtime implications.
-6. Security and memory-safety implications.
-7. Tests and acceptance criteria.
+
+Describe the problem, motivation, examples, expected behavior, alternatives, Python compatibility impact, compiler/runtime implications, security and memory-safety implications, and testable acceptance criteria.
 
 ## Code contributions
-- Keep changes focused.
-- Add tests for behavior and failure paths.
-- Do not claim package compatibility without a reproducible test.
+
+- Keep changes focused and add tests for success and failure paths.
+- Do not claim package compatibility without reproducible evidence.
 - Do not claim performance improvements without benchmark methodology and results.
-- Preserve Python behavior at interoperability boundaries.
-- Document any supported-platform or ABI limitations.
+- Never introduce a CPython runtime dependency or fallback.
+- Do not load CPython extension modules as Hertz native extensions.
+- Document platform and ABI limitations.
 
 ## Current status
-The repository contains an early interpreter prototype and research documentation. Compiler/runtime implementation has not yet been established. Contributions should not assume the proposed architecture is already implemented.
+
+The repository contains research documents and an early historical interpreter prototype plus a Rust status CLI scaffold. A production compiler/runtime has not been implemented.
