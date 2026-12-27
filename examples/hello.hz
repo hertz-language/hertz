@@ -1,0 +1,9 @@
+# Hertz 0.1 interpreter prototype
+fn main() -> i32:
+    let answer: i32 = add(19, 23)
+    print("The answer is")
+    print(answer)
+    return 0
+
+fn add(left: i32, right: i32) -> i32:
+    return left + right
