@@ -1,6 +1,6 @@
 # Installing the Hertz development CLI
 
-The v0.0.4 release executable is named `hz` (`hz.exe` on Windows). The historical v0.0.3 release used the older `hertz` executable name.
+The v0.0.5 development CLI executable is named `hz` (`hz.exe` on Windows). The historical v0.0.3 release used the older `hertz` executable name.
 
 ## Build from source
 
@@ -82,3 +82,33 @@ The example returns process exit code 42. The current compiler supports only a r
 ## Spectrum package commands
 
 The package commands hz init/search/info/add/remove/install/list/update/build/publish are planned and are not available in the current CLI. See docs/15-cli-command-reference.md for their intended responsibilities.
+
+## Install from a published release
+
+Linux x86_64 on glibc- and musl-based distributions:
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/hertz-language/hertz/main/scripts/install-hz.sh | sh
+~~~
+
+Override the user-local installation directory with HERTZ_INSTALL_DIR. The script downloads the Linux x86_64 release archive and its SHA-256 sidecar, verifies the digest, extracts hz and installs it into the selected directory. It does not install GNU ld or libc development files. The current native linker targets glibc-based Linux; native linking on a musl host is not yet supported.
+
+Windows x86_64 from PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/hertz-language/hertz/main/scripts/install-hz.ps1 | iex
+~~~
+
+The PowerShell installer verifies the SHA-256 sidecar, installs hz.exe under the current user's LocalAppData Programs directory and adds that directory to the user PATH. Open a new terminal after installation.
+
+## Update the CLI
+
+~~~bash
+hz self-update --check
+hz self-update
+hz self-update --version 0.0.5
+~~~
+
+The updater checks GitHub's latest stable release by default, selects the current OS/architecture artifact, verifies its SHA-256 sidecar and smoke-tests the downloaded binary before replacement. Linux replacement uses a same-directory rename and rollback backup. Windows stages a PowerShell helper that applies the replacement after the running hz process exits.
+
+The v0.0.5 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 CLI artifacts; those artifacts are not available until the release workflow succeeds. Native linking on a musl host, every CPU architecture and native distro package formats are not yet supported. SHA-256 verifies artifact integrity against the published sidecar; release signing is a separate future hardening task.

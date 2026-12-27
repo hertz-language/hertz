@@ -4,8 +4,10 @@
 //! unsupported or unresolved types instead of silently introducing `Any`.
 
 use hertz_diagnostics::{Diagnostic as SharedDiagnostic, SourceSpan};
+use hertz_parser::ast::{
+    CallArgument, Constant, Expr as SourceExpr, ParameterKind, Stmt as SourceStmt,
+};
 use hertz_types::Type;
-use ruff_text_size::Ranged;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod ownership;
@@ -238,7 +240,7 @@ pub fn check_source(source: &str) -> Result<CheckedModule, Vec<Diagnostic>> {
                         .into_iter()
                         .map(|item| Diagnostic {
                             function: "<module>".into(),
-                            message: item.message,
+                            message: format!("syntax error: {}", item.message),
                             code: item.code,
                             span: Some(SourceSpan::new(
                                 item.start_byte,
@@ -255,12 +257,12 @@ pub fn check_source(source: &str) -> Result<CheckedModule, Vec<Diagnostic>> {
                 .body
                 .iter()
                 .filter_map(|statement| {
-                    let ruff_python_ast::Stmt::FunctionDef(function) = statement else {
+                    let SourceStmt::FunctionDef(function) = statement else {
                         return None;
                     };
                     Some((
-                        function.name.to_string(),
-                        source_span_for_range(source, function.range()),
+                        function.name.clone(),
+                        source_span_from_offsets(source, function.span.start, function.span.end),
                     ))
                 })
                 .collect::<BTreeMap<_, _>>();
@@ -308,7 +310,7 @@ impl FunctionChecker<'_> {
                 value,
             } => {
                 let actual = self.check_expression(value);
-                if actual != Type::Error && actual != *annotation {
+                if !annotation.accepts(&actual) {
                     self.error(format!(
                         "variable '{name}' is annotated {annotation} but receives {actual}"
                     ));
@@ -326,9 +328,9 @@ impl FunctionChecker<'_> {
             Statement::Assign { name, value } => {
                 let actual = self.check_expression(value);
                 match self.lookup(name).cloned() {
-                    Some(expected) if actual != Type::Error && actual != expected => self.error(
-                        format!("cannot assign {actual} to '{name}' of type {expected}"),
-                    ),
+                    Some(expected) if !expected.accepts(&actual) => self.error(format!(
+                        "cannot assign {actual} to '{name}' of type {expected}"
+                    )),
                     Some(_) => {}
                     None => self.error(format!("assignment to undeclared variable '{name}'")),
                 }
@@ -338,7 +340,7 @@ impl FunctionChecker<'_> {
                 let actual = value
                     .as_ref()
                     .map_or(Type::None, |v| self.check_expression(v));
-                if actual != Type::Error && actual != *self.expected_return {
+                if !self.expected_return.accepts(&actual) {
                     self.error(format!(
                         "return type mismatch: expected {}, got {actual}",
                         self.expected_return
@@ -356,7 +358,7 @@ impl FunctionChecker<'_> {
                 else_body,
             } => {
                 let condition_type = self.check_expression(condition);
-                if !condition_type.is_condition() {
+                if !condition_type.is_condition() && condition_type != Type::Any {
                     self.error(format!("if condition must be bool, got {condition_type}"));
                 }
                 let before = self.scopes.last().cloned().unwrap_or_default();
@@ -379,7 +381,7 @@ impl FunctionChecker<'_> {
             }
             Statement::While { condition, body } => {
                 let condition_type = self.check_expression(condition);
-                if !condition_type.is_condition() {
+                if !condition_type.is_condition() && condition_type != Type::Any {
                     self.error(format!(
                         "while condition must be bool, got {condition_type}"
                     ));
@@ -411,6 +413,9 @@ impl FunctionChecker<'_> {
                 if lhs == Type::Error || rhs == Type::Error {
                     return Type::Error;
                 }
+                if lhs == Type::Any || rhs == Type::Any {
+                    return Type::Any;
+                }
                 if lhs == rhs && matches!(lhs, Type::Int | Type::Float) {
                     return if *op == BinaryOperator::Divide {
                         Type::Float
@@ -429,7 +434,8 @@ impl FunctionChecker<'_> {
             Expression::Unary { op, value } => {
                 let ty = self.check_expression(value);
                 match op {
-                    UnaryOperator::Not if ty == Type::Bool => Type::Bool,
+                    UnaryOperator::Not if ty == Type::Any || ty == Type::Bool => Type::Bool,
+                    _ if ty == Type::Any => Type::Any,
                     UnaryOperator::Positive | UnaryOperator::Negative
                         if matches!(ty, Type::Int | Type::Float) =>
                     {
@@ -447,8 +453,10 @@ impl FunctionChecker<'_> {
                 let rhs = self.check_expression(right);
                 if lhs == Type::Error || rhs == Type::Error {
                     Type::Error
-                } else if lhs == rhs
-                    && matches!(lhs, Type::Int | Type::Float | Type::Bool | Type::Str)
+                } else if lhs == Type::Any
+                    || rhs == Type::Any
+                    || (lhs == rhs
+                        && matches!(lhs, Type::Int | Type::Float | Type::Bool | Type::Str))
                 {
                     Type::Bool
                 } else {
@@ -460,7 +468,7 @@ impl FunctionChecker<'_> {
                 let mut invalid = false;
                 for value in values {
                     let ty = self.check_expression(value);
-                    if ty != Type::Bool && ty != Type::Error {
+                    if ty != Type::Bool && ty != Type::Any && ty != Type::Error {
                         self.error(format!("boolean operands must be bool, got {ty}"));
                         invalid = true;
                     }
@@ -479,7 +487,12 @@ impl FunctionChecker<'_> {
                     for argument in &actual {
                         if !matches!(
                             argument,
-                            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Error
+                            Type::Int
+                                | Type::Float
+                                | Type::Bool
+                                | Type::Str
+                                | Type::Any
+                                | Type::Error
                         ) {
                             self.error(format!("print does not support values of type {argument}"));
                         }
@@ -494,7 +507,7 @@ impl FunctionChecker<'_> {
                     let input = &actual[0];
                     if !matches!(
                         input,
-                        Type::Int | Type::Float | Type::Bool | Type::Str | Type::Error
+                        Type::Int | Type::Float | Type::Bool | Type::Str | Type::Any | Type::Error
                     ) {
                         self.error(format!("builtin '{function}' cannot convert {input}"));
                         return Type::Error;
@@ -521,7 +534,7 @@ impl FunctionChecker<'_> {
                 }
                 for (index, (got, expected)) in actual.iter().zip(&signature.parameters).enumerate()
                 {
-                    if got != expected && *got != Type::Error {
+                    if !expected.accepts(got) {
                         self.error(format!(
                             "argument {} to '{function}' expects {expected}, got {got}",
                             index + 1
@@ -543,6 +556,62 @@ mod tests {
             ty,
         }
     }
+    #[test]
+    fn any_is_assignable_to_and_from_concrete_function_signatures() {
+        let source = "def dynamic(value: Any) -> Any:\n    return value\n\ndef typed(value: int) -> int:\n    return value\n\ndef main() -> int:\n    first: int = typed(dynamic(1))\n    second: Any = typed(first)\n    return second\n";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn accepts_explicit_any_and_propagates_it_through_inferred_locals() {
+        let source = "def echo(value: Any) -> Any:\n    result = value + 1\n    return result\n";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn infers_local_scalar_types_but_keeps_assignments_strict() {
+        let valid = "def main() -> int:\n    count = 40 + 2\n    return count\n";
+        assert!(check_source(valid).is_ok());
+
+        let invalid = "def main() -> int:\n    count = 42\n    count = 'wrong'\n    return count\n";
+        let diagnostics =
+            check_source(invalid).expect_err("inferred local type must remain strict");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.message.contains("cannot assign str"))
+        );
+    }
+
+    #[test]
+    fn any_logical_negation_returns_bool_and_boolean_ops_propagate_any() {
+        let source = "def invert(value: Any) -> bool:\n    return not value\n\ndef combine(value: Any, enabled: bool) -> Any:\n    return value and enabled\n";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn object_is_safe_top_type_not_dynamic_any() {
+        let valid = "def identity(value: object) -> object:\n    return value\n";
+        assert!(check_source(valid).is_ok());
+
+        let invalid = "def unsafe(value: object) -> int:\n    return value\n";
+        let diagnostics =
+            check_source(invalid).expect_err("object must not be implicitly narrowed");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.message.contains("expected int, got object"))
+        );
+    }
+
+    #[test]
+    fn rejects_uninferable_local_without_annotation() {
+        let source = "def main() -> int:\n    result = make_value()\n    return 0\n";
+        let diagnostics =
+            check_source(source).expect_err("unknown call result must not become Any");
+        assert!(diagnostics.iter().any(|item| item.code == "HRT2103"));
+    }
+
     #[test]
     fn accepts_typed_function_calls_and_returns() {
         let module = Module {
@@ -669,26 +738,19 @@ mod tests {
     }
 }
 
-/// Parse Python-syntax source and lower the currently supported subset into
-/// Hertz's typed semantic IR.
-///
-/// This lowering pass is deliberately strict. Constructs outside the supported
-/// subset produce diagnostics instead of being dropped.
+/// Parse Hertz source with the Hertz-owned parser and lower the selected
+/// statically typed language profile into semantic IR.
 ///
 /// # Errors
-/// Returns syntax or semantic-lowering diagnostics when source cannot be
-/// represented by the current typed IR.
+/// Returns syntax or semantic-lowering diagnostics for unsupported constructs.
+#[allow(clippy::too_many_lines)]
 pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
     let parsed = hertz_parser::parse_module_ast_with_diagnostics(source).map_err(|items| {
         items
             .into_iter()
             .map(|item| Diagnostic {
                 function: "<module>".into(),
-                message: if item.code == hertz_parser::SYNTAX_ERROR_CODE {
-                    format!("syntax error: {}", item.message)
-                } else {
-                    item.message
-                },
+                message: format!("syntax error: {}", item.message),
                 code: item.code,
                 span: Some(SourceSpan::new(
                     item.start_byte,
@@ -701,83 +763,109 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
             })
             .collect::<Vec<_>>()
     })?;
+
     let mut diagnostics = Vec::new();
     let mut functions = Vec::new();
     for statement in &parsed.body {
-        let ruff_python_ast::Stmt::FunctionDef(function) = statement else {
-            diagnostics.push(Diagnostic::new("<module>", "HRT2100", format!("module statement {statement:?} is not supported by the initial Rust semantic frontend")));
+        let SourceStmt::FunctionDef(function) = statement else {
+            diagnostics.push(Diagnostic::new(
+                "<module>",
+                "HRT2100",
+                format!(
+                    "module statement {statement:?} is not supported by the typed Hertz subset"
+                ),
+            ));
             continue;
         };
+
         if function.is_async
-            || !function.decorator_list.is_empty()
-            || function.type_params.is_some()
-            || function.parameters.vararg.is_some()
-            || function.parameters.kwarg.is_some()
-            || !function.parameters.kwonlyargs.is_empty()
-            || function
-                .parameters
-                .iter()
-                .any(|parameter| parameter.default().is_some())
+            || !function.decorators.is_empty()
+            || !function.type_parameters.is_empty()
+            || function.parameters.iter().any(|parameter| {
+                parameter.default.is_some()
+                    || !matches!(parameter.kind, ParameterKind::PositionalOrKeyword)
+            })
         {
-            diagnostics.push(Diagnostic::new(function.name.to_string(), "HRT2101", "async, decorated, generic, variadic, keyword-only, and default-parameter functions are not supported by the initial Rust semantic frontend"));
+            diagnostics.push(Diagnostic::new(
+                function.name.clone(),
+                "HRT2101",
+                "async, decorated, generic, default, positional-only, variadic and keyword-only functions are not supported by the current typed subset",
+            ));
             continue;
         }
+
         let mut parameters = Vec::new();
         for parameter in &function.parameters {
-            match parameter.annotation().and_then(annotation_type) {
+            match parameter.annotation.as_ref().and_then(annotation_type) {
                 Some(ty) => parameters.push(Parameter {
-                    name: parameter.name().to_string(),
+                    name: parameter.name.clone(),
                     ty,
                 }),
                 None => diagnostics.push(Diagnostic::new(
-                    function.name.to_string(),
+                    function.name.clone(),
                     "HRT2102",
                     format!(
                         "parameter '{}' requires a supported explicit type annotation",
-                        parameter.name()
+                        parameter.name
                     ),
                 )),
             }
         }
-        let Some(returns) = function.returns.as_deref().and_then(annotation_type) else {
+        let Some(returns) = function.returns.as_ref().and_then(annotation_type) else {
             diagnostics.push(Diagnostic::new(
-                function.name.to_string(),
+                function.name.clone(),
                 "HRT2102",
                 "function requires an explicit supported return annotation",
             ));
             continue;
         };
+
+        let mut known_variables = parameters
+            .iter()
+            .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
+            .collect::<BTreeMap<_, _>>();
         let body = lower_statements(
             &function.body,
-            function.name.as_str(),
-            source,
+            &function.name,
+            &mut known_variables,
             &mut diagnostics,
         );
         functions.push(Function {
-            name: function.name.to_string(),
+            name: function.name.clone(),
             parameters,
             returns,
             body,
         });
     }
+
     if diagnostics.is_empty() {
         Ok(Module { functions })
     } else {
+        let function_spans = parsed
+            .body
+            .iter()
+            .filter_map(|statement| {
+                let SourceStmt::FunctionDef(function) = statement else {
+                    return None;
+                };
+                Some((
+                    function.name.clone(),
+                    source_span_from_offsets(source, function.span.start, function.span.end),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
+        for diagnostic in &mut diagnostics {
+            if diagnostic.span.is_none() {
+                diagnostic.span = function_spans.get(&diagnostic.function).copied();
+            }
+        }
         Err(diagnostics)
     }
 }
 
-fn annotation_type(expression: &ruff_python_ast::Expr) -> Option<Type> {
-    match expression {
-        ruff_python_ast::Expr::Name(name) => Type::from_builtin_name(name.id.as_str()),
-        ruff_python_ast::Expr::NoneLiteral(_) => Some(Type::None),
-        _ => None,
-    }
-}
-
-fn source_span_for_range(source: &str, range: ruff_text_size::TextRange) -> SourceSpan {
-    fn line_column(source: &str, offset: usize) -> (usize, usize) {
-        let offset = offset.min(source.len());
+fn source_span_from_offsets(source: &str, start: u32, end: u32) -> SourceSpan {
+    fn line_column(source: &str, offset: u32) -> (usize, usize) {
+        let offset = (offset as usize).min(source.len());
         let boundary = (0..=offset)
             .rev()
             .find(|index| source.is_char_boundary(*index))
@@ -792,27 +880,114 @@ fn source_span_for_range(source: &str, range: ruff_text_size::TextRange) -> Sour
             + 1;
         (line, column)
     }
-    let start = range.start().to_u32();
-    let end = range.end().to_u32();
-    let (line, column) = line_column(source, start as usize);
-    let (end_line, end_column) = line_column(source, end as usize);
+    let (line, column) = line_column(source, start);
+    let (end_line, end_column) = line_column(source, end);
     SourceSpan::new(start, end, line, column, end_line, end_column)
+}
+
+fn annotation_type(expression: &SourceExpr) -> Option<Type> {
+    match expression {
+        SourceExpr::Name(name) => Type::from_builtin_name(name),
+        SourceExpr::Constant(Constant::None) => Some(Type::None),
+        _ => None,
+    }
+}
+
+fn parse_integer_literal(value: &str) -> Option<i64> {
+    let normalized = value.replace('_', "");
+    if let Some(value) = normalized
+        .strip_prefix("0x")
+        .or_else(|| normalized.strip_prefix("0X"))
+    {
+        i64::from_str_radix(value, 16).ok()
+    } else if let Some(value) = normalized
+        .strip_prefix("0o")
+        .or_else(|| normalized.strip_prefix("0O"))
+    {
+        i64::from_str_radix(value, 8).ok()
+    } else if let Some(value) = normalized
+        .strip_prefix("0b")
+        .or_else(|| normalized.strip_prefix("0B"))
+    {
+        i64::from_str_radix(value, 2).ok()
+    } else {
+        normalized.parse().ok()
+    }
+}
+
+fn infer_expression_type(
+    expression: &SourceExpr,
+    variables: &BTreeMap<String, Type>,
+) -> Option<Type> {
+    match expression {
+        SourceExpr::Constant(Constant::None) => Some(Type::None),
+        SourceExpr::Constant(Constant::Bool(_)) | SourceExpr::Compare { .. } => Some(Type::Bool),
+        SourceExpr::Constant(Constant::Integer(value)) => {
+            parse_integer_literal(value).map(|_| Type::Int)
+        }
+        SourceExpr::Constant(Constant::Float(_)) => Some(Type::Float),
+        SourceExpr::Constant(Constant::String(_)) => Some(Type::Str),
+        SourceExpr::Name(name) => variables.get(name).cloned(),
+        SourceExpr::Binary {
+            left,
+            operator,
+            right,
+        } => {
+            let left = infer_expression_type(left, variables)?;
+            let right = infer_expression_type(right, variables)?;
+            if left == Type::Any || right == Type::Any {
+                return Some(Type::Any);
+            }
+            if left == right && matches!(left, Type::Int | Type::Float) {
+                return Some(if operator == "/" { Type::Float } else { left });
+            }
+            if operator == "+" && left == Type::Str && right == Type::Str {
+                return Some(Type::Str);
+            }
+            None
+        }
+        SourceExpr::Unary { operator, operand } => {
+            let value = infer_expression_type(operand, variables)?;
+            match operator.as_str() {
+                "+" | "-" if matches!(value, Type::Int | Type::Float | Type::Any) => Some(value),
+                "not" if value == Type::Bool || value == Type::Any => Some(Type::Bool),
+                _ => None,
+            }
+        }
+        SourceExpr::Boolean { values, .. } => {
+            let types = values
+                .iter()
+                .map(|value| infer_expression_type(value, variables))
+                .collect::<Option<Vec<_>>>()?;
+            if types.contains(&Type::Any) {
+                Some(Type::Any)
+            } else if types.iter().all(|ty| *ty == Type::Bool) {
+                Some(Type::Bool)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 #[allow(clippy::too_many_lines)]
 fn lower_statements(
-    statements: &[ruff_python_ast::Stmt],
+    statements: &[SourceStmt],
     function: &str,
-    source: &str,
+    known_variables: &mut BTreeMap<String, Type>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Statement> {
     let mut lowered = Vec::new();
     for statement in statements {
-        let diagnostic_start = diagnostics.len();
-        let range = statement.range();
         match statement {
-            ruff_python_ast::Stmt::AnnAssign(assignment) => {
-                let ruff_python_ast::Expr::Name(target) = assignment.target.as_ref() else {
+            SourceStmt::AnnAssign {
+                target,
+                annotation,
+                value,
+                ..
+            } => {
+                let SourceExpr::Name(name) = target else {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
@@ -820,40 +995,41 @@ fn lower_statements(
                     ));
                     continue;
                 };
-                let Some(annotation) = annotation_type(&assignment.annotation) else {
+                let Some(annotation) = annotation_type(annotation) else {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
-                        format!("unsupported annotation for '{}'", target.id),
+                        format!("unsupported annotation for '{name}'"),
                     ));
                     continue;
                 };
-                let Some(value) = assignment.value.as_deref() else {
+                let Some(value) = value else {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
-                        format!("local '{}' must be initialized at declaration", target.id),
+                        format!("local '{name}' must be initialized at declaration"),
                     ));
                     continue;
                 };
                 if let Some(value) = lower_expression(value, function, diagnostics) {
+                    known_variables.insert(name.clone(), annotation.clone());
                     lowered.push(Statement::Let {
-                        name: target.id.to_string(),
+                        name: name.clone(),
                         annotation,
                         value,
                     });
                 }
             }
-            ruff_python_ast::Stmt::Assign(assignment) => {
-                if assignment.targets.len() != 1 {
+            SourceStmt::Assign { targets, value, .. } => {
+                if targets.len() != 1 {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
-                        "chained and multiple assignment targets are not supported yet",
+                        "chained and multiple assignment targets are not supported",
                     ));
                     continue;
                 }
-                let ruff_python_ast::Expr::Name(target) = &assignment.targets[0] else {
+                let SourceExpr::Name(name) = &targets[0] else {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
@@ -861,43 +1037,57 @@ fn lower_statements(
                     ));
                     continue;
                 };
-                if let Some(value) = lower_expression(&assignment.value, function, diagnostics) {
-                    lowered.push(Statement::Assign {
-                        name: target.id.to_string(),
-                        value,
-                    });
+                if let Some(value_ir) = lower_expression(value, function, diagnostics) {
+                    if known_variables.contains_key(name) {
+                        lowered.push(Statement::Assign {
+                            name: name.clone(),
+                            value: value_ir,
+                        });
+                    } else if let Some(inferred) = infer_expression_type(value, known_variables) {
+                        known_variables.insert(name.clone(), inferred.clone());
+                        lowered.push(Statement::Let {
+                            name: name.clone(),
+                            annotation: inferred,
+                            value: value_ir,
+                        });
+                    } else {
+                        diagnostics.push(Diagnostic::new(
+                            function,
+                            "HRT2103",
+                            format!("cannot infer a static type for local '{name}'; add an explicit annotation"),
+                        ));
+                    }
                 }
             }
-            ruff_python_ast::Stmt::Return(statement) => {
-                let value = statement
-                    .value
-                    .as_deref()
-                    .and_then(|expression| lower_expression(expression, function, diagnostics));
-                if statement.value.is_none() || value.is_some() {
-                    lowered.push(Statement::Return(value));
+            SourceStmt::Return(value) => {
+                let value_ir = value
+                    .as_ref()
+                    .and_then(|value| lower_expression(value, function, diagnostics));
+                if value.is_none() || value_ir.is_some() {
+                    lowered.push(Statement::Return(value_ir));
                 }
             }
-            ruff_python_ast::Stmt::Expr(statement) => {
-                if let Some(value) = lower_expression(&statement.value, function, diagnostics) {
+            SourceStmt::Expr(value) => {
+                if let Some(value) = lower_expression(value, function, diagnostics) {
                     lowered.push(Statement::Expression(value));
                 }
             }
-            ruff_python_ast::Stmt::If(statement) => {
-                let Some(condition) = lower_expression(&statement.test, function, diagnostics)
-                else {
+            SourceStmt::If {
+                test,
+                body,
+                else_body,
+            } => {
+                let Some(condition) = lower_expression(test, function, diagnostics) else {
                     continue;
                 };
-                let then_body = lower_statements(&statement.body, function, source, diagnostics);
-                let mut else_body = Vec::new();
-                for clause in &statement.elif_else_clauses {
-                    if clause.test.is_some() {
-                        diagnostics.push(Diagnostic::new(
-                            function,
-                            "HRT2102",
-                            "elif clauses are not supported in the initial Rust semantic frontend",
-                        ));
-                    } else {
-                        else_body = lower_statements(&clause.body, function, source, diagnostics);
+                let mut then_variables = known_variables.clone();
+                let then_body = lower_statements(body, function, &mut then_variables, diagnostics);
+                let mut else_variables = known_variables.clone();
+                let else_body =
+                    lower_statements(else_body, function, &mut else_variables, diagnostics);
+                for (name, ty) in &then_variables {
+                    if else_variables.get(name) == Some(ty) {
+                        known_variables.insert(name.clone(), ty.clone());
                     }
                 }
                 lowered.push(Statement::If {
@@ -906,30 +1096,31 @@ fn lower_statements(
                     else_body,
                 });
             }
-            ruff_python_ast::Stmt::While(statement) => {
-                let Some(condition) = lower_expression(&statement.test, function, diagnostics)
-                else {
+            SourceStmt::While {
+                test,
+                body,
+                else_body,
+            } => {
+                if !else_body.is_empty() {
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        "while-else is not supported",
+                    ));
+                }
+                let Some(condition) = lower_expression(test, function, diagnostics) else {
                     continue;
                 };
-                let body = lower_statements(&statement.body, function, source, diagnostics);
+                let mut loop_variables = known_variables.clone();
+                let body = lower_statements(body, function, &mut loop_variables, diagnostics);
                 lowered.push(Statement::While { condition, body });
             }
-            ruff_python_ast::Stmt::Pass(_) => lowered.push(Statement::Pass),
+            SourceStmt::Pass => lowered.push(Statement::Pass),
             other => diagnostics.push(Diagnostic::new(
                 function,
                 "HRT2102",
-                format!(
-                    "statement {other:?} is not supported by the initial Rust semantic frontend"
-                ),
+                format!("statement {other:?} is not supported by the current typed Hertz subset"),
             )),
-        }
-        if diagnostics.len() > diagnostic_start {
-            let span = source_span_for_range(source, range);
-            for diagnostic in &mut diagnostics[diagnostic_start..] {
-                if diagnostic.span.is_none() {
-                    diagnostic.span = Some(span);
-                }
-            }
         }
     }
     lowered
@@ -937,52 +1128,54 @@ fn lower_statements(
 
 #[allow(clippy::too_many_lines)]
 fn lower_expression(
-    expression: &ruff_python_ast::Expr,
+    expression: &SourceExpr,
     function: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Expression> {
-    use ruff_python_ast::{CmpOp, Expr, Number, Operator, UnaryOp};
     let unsupported = || {
         Diagnostic::new(
             function,
             "HRT2102",
-            format!(
-                "expression {expression:?} is not supported by the initial Rust semantic frontend"
-            ),
+            format!("expression {expression:?} is not supported by the current typed Hertz subset"),
         )
     };
     match expression {
-        Expr::NoneLiteral(_) => Some(Expression::None),
-        Expr::BooleanLiteral(value) => Some(Expression::Bool(value.value)),
-        Expr::NumberLiteral(value) => match &value.value {
-            Number::Int(integer) => {
-                if let Some(value) = integer.as_i64() {
-                    Some(Expression::Int(value))
-                } else {
-                    diagnostics.push(Diagnostic::new(
-                        function,
-                        "HRT2102",
-                        "integer literal exceeds the initial i64 HIR range",
-                    ));
-                    None
-                }
+        SourceExpr::Constant(Constant::None) => Some(Expression::None),
+        SourceExpr::Constant(Constant::Bool(value)) => Some(Expression::Bool(*value)),
+        SourceExpr::Constant(Constant::Integer(value)) => {
+            if let Some(value) = parse_integer_literal(value) {
+                Some(Expression::Int(value))
+            } else {
+                diagnostics.push(Diagnostic::new(
+                    function,
+                    "HRT2102",
+                    "integer literal exceeds the signed 64-bit Hertz int range",
+                ));
+                None
             }
-            Number::Float(value) => Some(Expression::Float(value.to_bits())),
-            Number::Complex { .. } => {
+        }
+        SourceExpr::Constant(Constant::Float(value)) => {
+            if let Ok(value) = value.parse::<f64>() {
+                Some(Expression::Float(value.to_bits()))
+            } else {
                 diagnostics.push(unsupported());
                 None
             }
-        },
-        Expr::StringLiteral(value) => Some(Expression::Str(value.value.to_str().to_owned())),
-        Expr::Name(value) => Some(Expression::Name(value.id.to_string())),
-        Expr::BinOp(value) => {
-            let op = match value.op {
-                Operator::Add => BinaryOperator::Add,
-                Operator::Sub => BinaryOperator::Subtract,
-                Operator::Mult => BinaryOperator::Multiply,
-                Operator::Div => BinaryOperator::Divide,
-                Operator::FloorDiv => BinaryOperator::FloorDivide,
-                Operator::Mod => BinaryOperator::Modulo,
+        }
+        SourceExpr::Constant(Constant::String(value)) => Some(Expression::Str(value.clone())),
+        SourceExpr::Name(value) => Some(Expression::Name(value.clone())),
+        SourceExpr::Binary {
+            left,
+            operator,
+            right,
+        } => {
+            let op = match operator.as_str() {
+                "+" => BinaryOperator::Add,
+                "-" => BinaryOperator::Subtract,
+                "*" => BinaryOperator::Multiply,
+                "/" => BinaryOperator::Divide,
+                "//" => BinaryOperator::FloorDivide,
+                "%" => BinaryOperator::Modulo,
                 _ => {
                     diagnostics.push(unsupported());
                     return None;
@@ -990,33 +1183,37 @@ fn lower_expression(
             };
             Some(Expression::Binary {
                 op,
-                left: Box::new(lower_expression(&value.left, function, diagnostics)?),
-                right: Box::new(lower_expression(&value.right, function, diagnostics)?),
+                left: Box::new(lower_expression(left, function, diagnostics)?),
+                right: Box::new(lower_expression(right, function, diagnostics)?),
             })
         }
-        Expr::UnaryOp(value) => {
-            let op = match value.op {
-                UnaryOp::UAdd => UnaryOperator::Positive,
-                UnaryOp::USub => UnaryOperator::Negative,
-                UnaryOp::Not => UnaryOperator::Not,
-                UnaryOp::Invert => {
+        SourceExpr::Unary { operator, operand } => {
+            let op = match operator.as_str() {
+                "+" => UnaryOperator::Positive,
+                "-" => UnaryOperator::Negative,
+                "not" => UnaryOperator::Not,
+                _ => {
                     diagnostics.push(unsupported());
                     return None;
                 }
             };
             Some(Expression::Unary {
                 op,
-                value: Box::new(lower_expression(&value.operand, function, diagnostics)?),
+                value: Box::new(lower_expression(operand, function, diagnostics)?),
             })
         }
-        Expr::Compare(value) if value.ops.len() == 1 && value.operands.len() == 2 => {
-            let op = match value.ops[0] {
-                CmpOp::Eq => Comparison::Equal,
-                CmpOp::NotEq => Comparison::NotEqual,
-                CmpOp::Lt => Comparison::Less,
-                CmpOp::LtE => Comparison::LessEqual,
-                CmpOp::Gt => Comparison::Greater,
-                CmpOp::GtE => Comparison::GreaterEqual,
+        SourceExpr::Compare {
+            left,
+            operators,
+            comparators,
+        } if operators.len() == 1 && comparators.len() == 1 => {
+            let op = match operators[0].as_str() {
+                "==" => Comparison::Equal,
+                "!=" => Comparison::NotEqual,
+                "<" => Comparison::Less,
+                "<=" => Comparison::LessEqual,
+                ">" => Comparison::Greater,
+                ">=" => Comparison::GreaterEqual,
                 _ => {
                     diagnostics.push(unsupported());
                     return None;
@@ -1024,43 +1221,50 @@ fn lower_expression(
             };
             Some(Expression::Compare {
                 op,
-                left: Box::new(lower_expression(&value.operands[0], function, diagnostics)?),
-                right: Box::new(lower_expression(&value.operands[1], function, diagnostics)?),
+                left: Box::new(lower_expression(left, function, diagnostics)?),
+                right: Box::new(lower_expression(&comparators[0], function, diagnostics)?),
             })
         }
-        Expr::BoolOp(value) => {
-            let op = match value.op {
-                ruff_python_ast::BoolOp::And => BooleanOperator::And,
-                ruff_python_ast::BoolOp::Or => BooleanOperator::Or,
+        SourceExpr::Boolean { operator, values } => {
+            let op = match operator.as_str() {
+                "and" => BooleanOperator::And,
+                "or" => BooleanOperator::Or,
+                _ => {
+                    diagnostics.push(unsupported());
+                    return None;
+                }
             };
-            let values = value
-                .values
+            let values = values
                 .iter()
-                .map(|item| lower_expression(item, function, diagnostics))
+                .map(|value| lower_expression(value, function, diagnostics))
                 .collect::<Option<Vec<_>>>()?;
             Some(Expression::Boolean { op, values })
         }
-        Expr::Call(value) => {
-            let Expr::Name(name) = value.func.as_ref() else {
+        SourceExpr::Call {
+            function: callee,
+            arguments,
+        } => {
+            let SourceExpr::Name(name) = callee.as_ref() else {
                 diagnostics.push(unsupported());
                 return None;
             };
-            if !value.arguments.keywords.is_empty() {
-                diagnostics.push(Diagnostic::new(
-                    function,
-                    "HRT2102",
-                    "keyword arguments are not supported by the initial Rust semantic frontend",
-                ));
-                return None;
-            }
-            let arguments = value
-                .arguments
-                .args
+            let arguments = arguments
                 .iter()
-                .map(|item| lower_expression(item, function, diagnostics))
+                .map(|argument| {
+                    if let CallArgument::Positional(value) = argument {
+                        lower_expression(value, function, diagnostics)
+                    } else {
+                        diagnostics.push(Diagnostic::new(
+                            function,
+                            "HRT2102",
+                            "starred and keyword arguments are not supported",
+                        ));
+                        None
+                    }
+                })
                 .collect::<Option<Vec<_>>>()?;
             Some(Expression::Call {
-                function: name.id.to_string(),
+                function: name.clone(),
                 arguments,
             })
         }
@@ -1107,16 +1311,16 @@ mod structured_diagnostic_tests {
     use super::lower_source;
 
     #[test]
-    fn semantic_lowering_diagnostics_include_statement_source_spans() {
+    fn semantic_lowering_diagnostics_include_function_source_spans() {
         let source = "def main() -> None:\n    for value in [1, 2]:\n        print(value)\n";
         let errors = lower_source(source).expect_err("unsupported loop");
         let diagnostic = errors
             .iter()
             .find(|item| item.code == "HRT2102")
             .expect("unsupported diagnostic");
-        let span = diagnostic.span.expect("statement source span");
-        assert_eq!(span.line, 2);
-        assert_eq!(span.column, 5);
+        let span = diagnostic.span.expect("function source span");
+        assert_eq!(span.line, 1);
+        assert_eq!(span.column, 1);
         assert!(span.end_byte > span.start_byte);
     }
 

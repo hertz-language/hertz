@@ -52,6 +52,9 @@ fn clif_type(ty: &Type) -> Result<cranelift_codegen::ir::Type, CodegenError> {
     match ty {
         Type::Int => Ok(types::I64),
         Type::Bool => Ok(types::I8),
+        Type::Any => Err(CodegenError::Unsupported(
+            "dynamic Any values are not yet supported by the native ABI".into(),
+        )),
         Type::None => Err(CodegenError::Unsupported(
             "None is not a value-bearing Cranelift ABI type".into(),
         )),
@@ -567,6 +570,60 @@ mod tests {
     };
     use hertz_types::Type;
     use object::{Object, ObjectSymbol};
+
+    #[test]
+    fn rejects_any_until_dynamic_native_abi_exists() {
+        let module = Module {
+            functions: vec![
+                Function {
+                    name: "identity".into(),
+                    parameters: vec![Parameter {
+                        name: "value".into(),
+                        ty: Type::Any,
+                    }],
+                    returns: Type::Any,
+                    body: vec![Statement::Return(Some(Expression::Name("value".into())))],
+                },
+                Function {
+                    name: "main".into(),
+                    parameters: vec![],
+                    returns: Type::Int,
+                    body: vec![Statement::Return(Some(Expression::Int(0)))],
+                },
+            ],
+        };
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("any.o");
+        let error = emit_object(&module, &output).expect_err("Any must not be silently lowered");
+        assert!(error.to_string().contains("dynamic Any values"));
+    }
+
+    #[test]
+    fn rejects_object_until_native_object_abi_exists() {
+        let module = Module {
+            functions: vec![
+                Function {
+                    name: "identity".into(),
+                    parameters: vec![Parameter {
+                        name: "value".into(),
+                        ty: Type::Object,
+                    }],
+                    returns: Type::Object,
+                    body: vec![Statement::Return(Some(Expression::Name("value".into())))],
+                },
+                Function {
+                    name: "main".into(),
+                    parameters: vec![],
+                    returns: Type::Int,
+                    body: vec![Statement::Return(Some(Expression::Int(0)))],
+                },
+            ],
+        };
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("object.o");
+        let error = emit_object(&module, &output).expect_err("object must not be silently lowered");
+        assert!(error.to_string().contains("object"));
+    }
 
     #[test]
     fn emits_native_object_for_typed_integer_function() {

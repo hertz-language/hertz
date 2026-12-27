@@ -103,8 +103,8 @@ fn rejects_wrong_argument_type_before_native_codegen() {
 }
 
 #[test]
-fn parser_accepts_python_grammar_but_reports_unsupported_semantics() {
-    let source = "@decorator\ndef example(value: int = 1) -> int:\n    match value:\n        case 0:\n            return 0\n        case _:\n            return value\n\ndef main() -> None:\n    pass\n";
+fn parser_accepts_profile_syntax_but_reports_unsupported_class_semantics() {
+    let source = "class Box:\n    pass\n\ndef main() -> int:\n    return 0\n";
     let (output, dir) = run_source(source, "check");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("syntax error"), "{stderr}");
@@ -113,7 +113,7 @@ fn parser_accepts_python_grammar_but_reports_unsupported_semantics() {
 }
 
 #[test]
-fn reports_python_syntax_error_with_location() {
+fn reports_hertz_syntax_error_with_location() {
     let (output, dir) = run_source("def main(:\n    pass\n", "check");
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("syntax error"));
@@ -121,55 +121,11 @@ fn reports_python_syntax_error_with_location() {
 }
 
 #[test]
-fn parser_accepts_broad_python_314_syntax_surface() {
-    let source = r#"
-from __future__ import annotations
-import asyncio
-
-@decorator(argument=True)
-class Example(Base):
-    class_value: dict[str, int] = {"one": 1}
-
-    def __init__(self, value: int = 0, *args: object, **kwargs: object) -> None:
-        self.value = value
-
-    async def compute(self, values: list[int]) -> int:
-        await asyncio.sleep(0)
-        return sum(x async for x in values) if False else self.value
-
-    def comprehensions(self, values: list[int]) -> object:
-        return ([x * x for x in values if x > 0], {x: str(x) for x in values}, {x for x in values})
-
-match Example():
-    case Example(value=0):
-        result = "zero"
-    case Example(value=value) if value > 0:
-        result = f"value={value!r}"
-    case _:
-        result = None
-
-try:
-    with manager() as resource:
-        resource.run()
-except* Exception as group:
-    raise group
-finally:
-    pass
-
-async def pipeline():
-    async with manager():
-        async for item in source():
-            yield item
-
-x = (lambda a, /, b=1, *, c=2: a + b + c)(1)
-"#;
+fn parser_rejects_python_syntax_outside_the_hertz_profile() {
+    let source = "def main(value: int) -> int:\n    match value:\n        case 1:\n            return 1\n    return 0\n";
     let (output, dir) = run_source(source, "parse");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("syntax parsed"));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("syntax error"));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -196,7 +152,7 @@ fn rust_native_parse_does_not_require_python_on_path() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("Rust-native"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Hertz-owned Rust parser"));
     fs::remove_dir_all(dir).unwrap();
 }
 

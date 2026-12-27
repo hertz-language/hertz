@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-/// A statically known Hertz type. There is deliberately no implicit dynamic type.
+/// A Hertz type. Any is an explicit opt-in to dynamic type checking; it is never inferred.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
     None,
@@ -11,6 +11,10 @@ pub enum Type {
     Float,
     Str,
     Bytes,
+    /// Safe top type; does not disable static checking.
+    Object,
+    /// Explicit dynamic escape hatch. Never introduced by inference.
+    Any,
     List(Box<Self>),
     Set(Box<Self>),
     Dict(Box<Self>, Box<Self>),
@@ -37,6 +41,8 @@ impl Type {
             "float" => Some(Self::Float),
             "str" => Some(Self::Str),
             "bytes" => Some(Self::Bytes),
+            "object" => Some(Self::Object),
+            "Any" => Some(Self::Any),
             _ => None,
         }
     }
@@ -47,6 +53,20 @@ impl Type {
         matches!(self, Self::Bool | Self::Error)
     }
 
+    /// Whether a value of actual may be used where self is expected.
+    ///
+    /// Any is deliberately permissive in both directions, matching the
+    /// explicit escape-hatch behavior of Python typing.Any / TypeScript any.
+    /// This does not imply that every backend can represent dynamic values.
+    #[must_use]
+    pub fn accepts(&self, actual: &Self) -> bool {
+        self == actual
+            || matches!(self, Self::Any)
+            || matches!(actual, Self::Any)
+            || matches!(self, Self::Object)
+            || *actual == Self::Error
+    }
+
     /// Find the least common representable type for two values.
     ///
     /// This is intentionally conservative: Hertz does not silently widen
@@ -55,6 +75,12 @@ impl Type {
     pub fn common_type(left: &Self, right: &Self) -> Option<Self> {
         if left == right {
             return Some(left.clone());
+        }
+        if matches!(left, Self::Any) || matches!(right, Self::Any) {
+            return Some(Self::Any);
+        }
+        if matches!(left, Self::Object) || matches!(right, Self::Object) {
+            return Some(Self::Object);
         }
         match (left, right) {
             (Self::Error, other) | (other, Self::Error) => Some(other.clone()),
@@ -83,6 +109,8 @@ impl fmt::Display for Type {
             Self::Float => f.write_str("float"),
             Self::Str => f.write_str("str"),
             Self::Bytes => f.write_str("bytes"),
+            Self::Object => f.write_str("object"),
+            Self::Any => f.write_str("Any"),
             Self::List(item) => write!(f, "list[{item}]"),
             Self::Set(item) => write!(f, "set[{item}]"),
             Self::Dict(key, value) => write!(f, "dict[{key}, {value}]"),
@@ -136,8 +164,24 @@ mod tests {
     }
 
     #[test]
+    fn any_is_explicit_and_assignable_in_both_directions() {
+        assert!(Type::Int.accepts(&Type::Any));
+        assert!(Type::Any.accepts(&Type::Str));
+        assert!(!Type::Int.accepts(&Type::Float));
+        assert_eq!(Type::common_type(&Type::Int, &Type::Any), Some(Type::Any));
+        assert!(Type::Object.accepts(&Type::Int));
+        assert!(!Type::Int.accepts(&Type::Object));
+        assert_eq!(Type::common_type(&Type::Int, &Type::Str), None);
+        assert_eq!(
+            Type::common_type(&Type::Int, &Type::Object),
+            Some(Type::Object)
+        );
+    }
+
+    #[test]
     fn builtin_names_are_explicit() {
         assert_eq!(Type::from_builtin_name("int"), Some(Type::Int));
-        assert_eq!(Type::from_builtin_name("Any"), None);
+        assert_eq!(Type::from_builtin_name("Any"), Some(Type::Any));
+        assert_eq!(Type::from_builtin_name("object"), Some(Type::Object));
     }
 }

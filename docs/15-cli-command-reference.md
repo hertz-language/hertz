@@ -2,7 +2,7 @@
 
 **Executable:** hz
 **Source extension:** .hz
-**Version:** 0.0.4
+**Version:** 0.0.5-dev
 **Status:** Experimental compiler prototype; Spectrum package management is planned.
 
 ## Implemented commands
@@ -14,7 +14,10 @@
 | hz version, hz --version, hz -V | Print CLI version | Implemented |
 | hz status | Show compiler and runtime implementation status | Implemented |
 | hz doctor | Check native linker and platform prerequisites | Implemented |
-| hz parse file.hz | Parse source with the Rust-native Python 3.14 grammar adapter | Implemented |
+| hz self-update | Download, checksum-verify and atomically install the latest stable CLI release | Implemented |
+| hz self-update --check | Check the latest stable CLI version without installing | Implemented |
+| hz self-update --version VERSION | Install a specific tagged CLI release | Implemented |
+| hz parse file.hz | Parse source with the current Python-style syntax frontend | Implemented |
 | hz check file.hz | Run static checks for the supported semantic subset | Implemented |
 | hz object file.hz | Emit a Cranelift native object file | Implemented |
 | hz link file.o | Link a Hertz object file into a native executable | Implemented |
@@ -81,7 +84,7 @@ A planned command returns an explicit not-implemented diagnostic and exit code 3
 
 ## Language and runtime invariants
 
-1. Hertz source uses Python syntax; CLI naming does not authorize custom source syntax.
+1. Hertz source uses Python-style syntax for the selected language profile; CLI naming does not authorize custom source syntax.
 2. Parser acceptance is not semantic or runtime support.
 3. No CPython interpreter/runtime fallback is permitted.
 4. No C source generation or C compiler fallback is permitted.

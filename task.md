@@ -2,9 +2,9 @@
 
 **Purpose:** Single root-level execution checklist for the Hertz programming language. This file tracks completed work, current gaps and future implementation. Detailed design remains in the linked architecture documents under `docs/`.
 
-**Current baseline:** Hertz v0.0.3 is published as an experimental Rust-native compiler for a restricted, statically checked subset of Python 3.14 syntax. It is not a complete Python implementation, general-purpose runtime or standard library.
+**Current baseline:** v0.0.4 is released. v0.0.5 is under development as a strictly statically typed Hertz language with a selected Python-style syntax profile, a Hertz-owned Rust frontend, explicit Any semantics and CLI distribution tooling. Hertz is not a complete Python implementation, general-purpose runtime or standard library.
 
-**Non-negotiable language constraint:** Hertz source must retain 100% Python-compatible syntax. Do not introduce custom syntax such as `fn`, `let`, brace-delimited blocks or non-Python declarations. Track grammar compatibility, semantic compatibility, executable support and standard-library support separately. No CPython or C-source fallback is permitted.
+**Non-negotiable language constraint:** Hertz source uses Python-style syntax for a selected, versioned language profile; it does not target all Python syntax or Python runtime behavior. Do not introduce custom syntax such as `fn`, `let`, brace-delimited blocks or non-Python declarations. Track syntax-profile coverage, static semantics, native execution and standard-library support separately. No CPython or C-source fallback is permitted.
 
 ## Status and task rules
 
@@ -32,7 +32,7 @@ Rules:
 - [x] Document the no-CPython-fallback and no-C-source-generation direction.
 - [ ] Publish a normative, versioned language specification covering grammar, lexical rules, syntax, semantics and compatibility guarantees.
 - [x] Define a public feature-support vocabulary: parsed, type-checked, lowered, native-executable, runtime-supported and standard-library-supported in `docs/22-language-compatibility-and-evolution.md` and the machine-readable compatibility matrix.
-- [x] Define the exact Python grammar reference version for v0.0.3/v0.0.4 (Python 3.14) and a policy for updating it; future release versions must update the matrix with evidence.
+- [x] Define Python 3.14 as a syntax reference baseline for selected constructs; the Hertz language profile is intentionally narrower than Python.
 - [x] Publish known v0.0.3 intentional semantic deviations with identifiers, rationale and compatibility impact; future deviations must follow the same policy.
 - [x] Define pre-1.0 language evolution, deprecation and breaking-change policy; long-term support duration remains undecided until a stable release.
 
@@ -42,14 +42,14 @@ The following items are recorded as completed for the published v0.0.3 release. 
 
 ### Frontend and static semantics
 
-- [x] Replace the Python frontend invocation with a Rust-native Ruff parser adapter configured for Python 3.14 grammar.
+- [x] Replace the external parser adapter with the Hertz-owned Rust lexer/parser/AST for the selected Python-style source profile.
 - [x] Keep parsing independent of Python and a C compiler.
 - [x] Lower the supported scalar subset into typed semantic IR.
 - [x] Reject unsupported source constructs instead of silently falling back.
 - [x] Implement function and local symbol scopes for the supported subset.
 - [x] Implement supported scalar type checks and argument/return validation.
 - [x] Implement basic control-flow checks, all-path return checks and unreachable-after-return diagnostics.
-- [x] Require annotated initialized locals in the current subset and check use-before-declaration.
+- [x] Require explicit function parameter/return annotations; local annotations are required unless the supported initializer has an unambiguous inferred type.
 - [x] Document current integer width/overflow, boolean conditions, evaluation order and entrypoint semantics.
 
 ### Native compilation and linking
@@ -103,7 +103,7 @@ The following items are recorded as completed for the published v0.0.3 release. 
 - [x] Add MIR positive/negative verifier tests and semantic diagnostic boundary regression test.
 - [x] Add CI validation for the exact 50-module standard-library inventory and compatibility-matrix JSON.
 - [x] Publish the feature-support vocabulary and distinguish grammar, static semantics, runtime semantics and library/package compatibility.
-- [x] Pin the current grammar reference to Python 3.14 and document the review/evidence required for future grammar upgrades.
+- [x] Pin Python 3.14 as the reference baseline for the selected Hertz syntax profile and document how the profile evolves.
 - [x] Record known v0.0.3 semantic deviations with compatibility identifiers in the machine-readable matrix.
 - [x] Publish language evolution, deprecation and RFC change-control policies for pre-1.0 development.
 - [x] Add contributor workflow, code of conduct, security reporting policy and RFC template/process.
@@ -113,11 +113,11 @@ The following items are recorded as completed for the published v0.0.3 release. 
 
 ## 3. Frontend, grammar and diagnostics
 
-- [ ] Build a Hertz-owned lexer/token model while retaining Python-compatible syntax.
-- [ ] Build a Hertz-owned parser and AST; do not treat the Ruff adapter as the final language frontend.
-- [ ] Preserve source spans and source mapping through AST, semantic analysis, IR and code generation.
-- [ ] Build a versioned Python grammar differential corpus covering valid and invalid syntax.
-- [ ] Expand grammar conformance beyond representative fixtures and publish coverage results.
+- [x] Build a Hertz-owned lexer/token model using Python-style syntax for the selected profile.
+- [x] Build and connect the Hertz-owned Rust lexer, parser and AST for the selected Python-style syntax profile.
+- [~] Preserve function-level source spans through AST and semantic analysis; statement/expression spans and source maps through MIR/codegen remain pending.
+- [~] Build a versioned valid/invalid fixture corpus for the selected Hertz syntax profile; broaden coverage and publish a coverage report.
+- [ ] Expand conformance coverage for the selected Hertz syntax profile and publish a coverage report.
 - [x] Add parser-level structured diagnostics with stable codes, UTF-8 byte ranges and one-based line/column positions.
 - [x] Introduce a shared diagnostic representation with severity, optional source span, labels, notes and suggestions.
 - [~] Emit parser diagnostics with full source mapping and semantic diagnostics with stable codes; precise semantic expression spans, parser recovery, and contextual notes/suggestions remain pending.
@@ -132,7 +132,7 @@ The following items are recorded as completed for the published v0.0.3 release. 
 
 - [x] Implement the initial strict type algebra and typed semantic IR for the v0.0.3 subset.
 - [x] Implement initial function/local scopes and scalar argument/return validation.
-- [ ] Specify and implement type inference and its boundaries.
+- [~] Implement scalar local inference for supported expressions; scope-aware inference, generics and control-flow joins remain incomplete.
 - [ ] Specify and implement generics, type parameters, constraints and variance.
 - [ ] Specify structural typing/protocols and nominal typing interactions.
 - [ ] Implement union, optional, literal and callable types as specified.
@@ -363,7 +363,7 @@ A feature or standard-library module is complete only when all applicable criter
 - [x] Keep this checklist at repository root as `task.md`.
 - [x] Keep detailed architecture and design decisions in `docs/` rather than repeating their full contents here.
 - [~] Add canonical architecture, RFC, contribution and security policy links; individual task-to-crate mappings, accountable owners and milestone assignments remain pending.
-- [~] Keep current v0.0.4 foundations, language policy and compatibility matrix aligned; release notes and remaining roadmap sections still require per-feature updates.
+- [~] Keep current v0.0.5 frontend, strict type policy and compatibility matrix aligned; release notes and remaining roadmap sections still require per-feature updates.
 - [x] Add automated inventory validation so CI fails if any of the 50 required standard-library modules is missing or duplicated.
 - [ ] Review and update statuses using implementation and test evidence at every milestone.
 
@@ -373,13 +373,20 @@ A feature or standard-library module is complete only when all applicable criter
 
 These are sequencing priorities, not a replacement for the full checklist:
 
-1. [ ] Specify v0.0.4 feature semantics and publish a versioned compatibility contract.
-2. [ ] Build Hertz-owned lexer, syntax tree and parser; remove the Ruff adapter only after grammar differential coverage is sufficient.
+1. [ ] Finalize the v0.0.5 syntax-profile, type-system and runtime contracts.
+2. [x] Build and connect the Hertz-owned lexer, AST and parser for the selected profile; continue expanding the profile conformance corpus.
 3. [ ] Add source spans to typed HIR, lower typed HIR into MIR and enforce MIR verification before Cranelift.
 4. [ ] Specify and implement the runtime ABI, value representation and memory ownership model.
-5. [ ] Implement Python-compatible imports and deterministic module resolution.
+5. [ ] Implement the selected-profile import syntax and deterministic Hertz module resolution.
 6. [ ] Expand static semantics with flow analysis and well-defined numeric/string semantics.
 7. [ ] Implement core runtime and standard-library modules in dependency-aware phases; retain all 50 module inventory entries.
 8. [ ] Add formatter, linter, test runner, LSP and debugger against stable compiler interfaces.
 9. [ ] Expand security, grammar conformance, performance and supported-platform validation.
 10. [ ] Progress toward HME and self-hosting only after language/runtime foundations are stable.
+
+### 2026-12-27 — v0.0.5 verification update
+
+- Full Linux verification passed: formatting, Clippy with warnings denied, all 104 workspace unit/integration tests, optimized release build, actionlint, shell installer syntax, changelog validator, task inventory validator and compatibility matrix JSON validation.
+- Cross-target cargo check passed for x86_64-pc-windows-msvc, x86_64-pc-windows-gnu and x86_64-unknown-linux-musl, including all workspace targets and features.
+- The Linux installer was tested against the published v0.0.4 release in an isolated temporary install directory; hz self-update --check correctly refused to downgrade the v0.0.5 development build to v0.0.4.
+- Windows hosted tests, PowerShell installer execution and Windows native link/run tests remain required before release publication.

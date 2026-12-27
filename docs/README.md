@@ -34,6 +34,7 @@ This documentation describes the proposed Hertz language and runtime. It is a re
 28. [Native extension author guide](37-native-extension-author-guide.md)
 29. [Package publishing guide](38-package-publishing-guide.md)
 30. [Ownership and runtime prototype](39-ownership-and-runtime-prototype.md)
+31. [Hertz Python-style syntax profile](40-hertz-syntax-profile.md)
 
 Repository policies: [Contributing](../CONTRIBUTING.md), [Code of Conduct](../CODE_OF_CONDUCT.md), [Security](../SECURITY.md).
 

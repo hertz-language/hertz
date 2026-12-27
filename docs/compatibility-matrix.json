@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.0.4",
+  "release": "0.0.5-dev",
   "status": "experimental-prototype",
   "source": {
     "canonical_extension": ".hz",
@@ -8,11 +8,11 @@
       ".hz",
       ".py"
     ],
-    "grammar_reference": "Python 3.14",
-    "parser": "ruff_python_parser 0.0.25",
+    "grammar_reference": "Hertz Python-style syntax profile (selected constructs; Python 3.14 used as reference baseline)",
+    "parser": "Hertz-owned Rust lexer/parser/AST (selected syntax profile)",
     "parser_mode": "module",
-    "grammar_conformance": "representative-fixtures-only",
-    "hertz_owned_parser": false
+    "grammar_conformance": "selected-profile-in-progress",
+    "hertz_owned_parser": true
   },
   "toolchain": {
     "python_required": false,
@@ -22,20 +22,22 @@
     "backend": "Cranelift",
     "object_format": {
       "linux-x86_64": "ELF",
-      "windows-x86_64": "COFF"
+      "windows-x86_64": "COFF",
+      "linux-x86_64-musl": "ELF"
     },
     "linkers": {
       "linux-x86_64": "GNU ld + glibc startup objects",
-      "windows-x86_64": "MSVC link.exe + Windows SDK kernel32.lib"
+      "windows-x86_64": "MSVC link.exe + Windows SDK kernel32.lib",
+      "linux-x86_64-musl": "Static musl CLI artifact; generated native linking on musl hosts is not yet supported"
     }
   },
   "features": [
     {
       "feature": "module grammar parsing",
-      "parsed": "partial-python-3.14-grammar",
+      "parsed": "partial-hertz-profile",
       "type_checked": false,
       "lowered": false,
-      "notes": "Ruff parser adapter; representative fixtures; not a Hertz-owned parser or full differential conformance suite.",
+      "notes": "Hertz-owned Rust lexer/parser/AST; selected-profile fixtures; not full Python grammar.",
       "native_execution": false,
       "runtime_services": false,
       "standard_library_supported": false
@@ -239,6 +241,36 @@
       "native_execution": false,
       "runtime_services": false,
       "standard_library_supported": false
+    },
+    {
+      "feature": "strict static typing and local scalar inference",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Function parameters and returns require explicit annotations. Supported local scalar initializers infer a fixed type; incompatible reassignment is rejected. This is a limited subset, not general inference.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "explicit Any escape hatch",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": false,
+      "notes": "Any is explicit, never inferred, and permissive in the static type checker. Ownership rules still apply. Native dynamic representation and code generation are not implemented; backend rejects Any.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "object safe top type",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": false,
+      "notes": "object accepts statically known values but does not disable static checking. Type narrowing and native object representation are not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
     }
   ],
   "targets": [
@@ -249,7 +281,15 @@
         "binutils",
         "glibc development startup objects"
       ],
-      "ci_status": "pending-v0.0.4-hosted-validation"
+      "ci_status": "local-release-build-and-smoke-passed-hosted-v0.0.5-pending"
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "linker": "musl static Rust target for hz CLI; generated native linker unsupported",
+      "prerequisites": [
+        "musl-tools for release artifact build"
+      ],
+      "ci_status": "cross-target-check-passed-hosted-release-build-pending"
     },
     {
       "target": "x86_64-pc-windows-msvc",
@@ -259,17 +299,17 @@
         "Windows SDK",
         "kernel32.lib"
       ],
-      "ci_status": "pending-v0.0.4-hosted-validation"
+      "ci_status": "cross-target-check-passed-hosted-windows-run-pending"
     }
   ],
   "runtime": {
     "general_purpose_hertz_runtime": false,
     "native_process_entrypoint": "platform startup and exit APIs only",
     "standard_library": false,
-    "notes": "Native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.4."
+    "notes": "The native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.5."
   },
   "capability_vocabulary": {
-    "parsed": "Source form is accepted by the pinned grammar/frontend.",
+    "parsed": "Source form is accepted by the Hertz-owned parser for the selected, versioned syntax profile.",
     "type_checked": "Static semantics accept the construct and establish its Hertz types/constraints.",
     "lowered": "Typed construct is represented in verified compiler IR and accepted by backend lowering.",
     "native_executable": "A declared target emits and executes a native artifact for the construct.",
@@ -278,7 +318,7 @@
     "rule": "A stage never implies a later stage; parser acceptance is not runtime or library compatibility."
   },
   "compatibility_dimensions": [
-    "grammar",
+    "syntax_profile",
     "static_semantics",
     "runtime_semantics",
     "standard_library_and_packages"
@@ -323,5 +363,15 @@
     "language_change_requires_rfc": true,
     "cpython_fallback_permitted": false,
     "custom_non_python_syntax_permitted": false
+  },
+  "type_policy": {
+    "default": "strict-static",
+    "function_parameters": "explicit-annotations-required",
+    "function_returns": "explicit-annotations-required",
+    "local_variables": "infer-when-unambiguous-otherwise-require-annotation",
+    "dynamic_escape_hatch": "Any",
+    "Any_inferred": false,
+    "object_is_dynamic": false,
+    "ownership_applies_to_Any": true
   }
 }

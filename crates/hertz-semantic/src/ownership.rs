@@ -95,7 +95,9 @@ fn is_copy(ty: &Type) -> bool {
         | Type::List(_)
         | Type::Set(_)
         | Type::Dict(_, _)
-        | Type::Named(_) => false,
+        | Type::Named(_)
+        | Type::Object
+        | Type::Any => false,
     }
 }
 

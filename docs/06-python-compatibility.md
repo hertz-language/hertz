@@ -1,18 +1,20 @@
-# 06 — Python source compatibility and migration
+# Python source syntax and migration boundary
 
-Hertz does not promise drop-in compatibility with arbitrary Python programs or packages. The .py frontend targets a statically analyzable subset and translates supported source into Hertz IR. It does not bundle, embed, link, or invoke CPython.
+Hertz is not a Python implementation. It is an independent, strictly statically typed language implemented in Rust that uses Python-style syntax for a selected, versioned language profile.
+
+Python 3.14 is a reference baseline for selected syntax forms only. Hertz does not promise all Python grammar productions, CPython runtime behavior, Python standard-library compatibility or automatic execution of third-party Python packages.
+
+See [40-hertz-syntax-profile.md](40-hertz-syntax-profile.md) for the exact initial syntax/semantic profile and [22-language-compatibility-and-evolution.md](22-language-compatibility-and-evolution.md) for the compatibility policy.
 
 ## Migration categories
 
-1. Supported syntax and semantics: translated into Hertz IR.
-2. Dynamic but replaceable constructs: reported by HME with migration recommendations.
-3. CPython-specific behavior or C API use: unsupported in the native runtime; requires redesign or replacement.
-4. CPython binary extensions: cannot be loaded directly.
-5. CPython-independent native libraries: may be reused through the Hertz Native Extension ABI.
-6. Pure Python packages: require compatibility assessment and source migration; they are not automatically executable.
+1. Supported Hertz syntax and semantics: parsed and lowered into Hertz IR.
+2. Parser-recognized but semantically unsupported constructs: rejected with a Hertz diagnostic.
+3. Python dynamic behavior outside the Hertz type/ownership model: unsupported unless an explicit Hertz design is adopted.
+4. CPython-specific behavior or C API use: unsupported in the native runtime.
+5. CPython binary extensions: cannot be loaded directly.
+6. CPython-independent native libraries: may be reused through a future Hertz Native Extension ABI.
 
-The frontend and HME should identify dynamic imports, eval/exec, reflection, monkey-patching, runtime type mutation, unsupported descriptors/metaclasses, CPython C API usage, extension modules, platform-specific wheels, and assumptions about Python object identity or reference counting.
-
-Every package claim records package/version, source form, dependency graph, platform, native dependencies, CPython coupling, migration actions, test coverage, known gaps and date tested.
+Hertz requires explicit function parameter and return annotations. Local types may be inferred only when the initializer has an unambiguous type. Any is an explicit, never-inferred dynamic escape hatch; it does not disable ownership checks. Unknown values do not silently become Any.
 
 If source cannot be represented safely in Hertz semantics, compilation fails with actionable diagnostics. No Python interpreter fallback is permitted.

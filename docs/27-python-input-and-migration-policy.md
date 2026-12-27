@@ -5,7 +5,7 @@
 - `.hz` is the canonical Hertz source extension.
 - `.py` is accepted by the current parser/checker/compiler commands as a source-input and migration convenience.
 - Both extensions enter the same Hertz frontend and the same Hertz static semantic checks. The extension does not select a CPython execution mode.
-- Hertz targets Python 3.14 grammar through the current Ruff parser adapter. Parser acceptance does not imply semantic support or executable compatibility.
+- Hertz supports a selected Python-style syntax profile through its Hertz-owned Rust parser. It does not target all Python syntax. Parser acceptance does not imply static semantic or native executable support.
 
 ## Compilation rules
 

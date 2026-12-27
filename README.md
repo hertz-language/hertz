@@ -2,9 +2,9 @@
 
 **Python syntax. Native compilation. No CPython runtime.**
 
-Hertz is an experimental statically checked, native-compilation language project. Hertz source follows Python 3.14 grammar and uses the .hz extension. The compiler is implemented in Rust.
+Hertz is an experimental, strictly statically typed native-compilation language with Python-style syntax. Hertz supports a deliberately selected Python syntax profile, not all Python syntax or runtime behavior. Source files use the .hz extension; the compiler and runtime are implemented in Rust.
 
-> **Release status:** v0.0.4 is the compiler-foundations release. It contains a Rust-native Python grammar parser adapter, restricted static semantic analysis, Cranelift object generation, native linking and an initial MIR verifier. It is not a complete Python implementation or a general-purpose language runtime.
+> **Current development:** v0.0.5 adds the strict static typing policy, explicit Any escape hatch, basic local inference, CLI self-update and Linux/Windows installers. These additions are under verification and are not released yet.
 
 The v0.0.4 release CLI is named `hz`; the historical v0.0.3 release used the executable name `hertz`.
 
@@ -30,13 +30,15 @@ The release CLI is produced at target/release/hz on Linux/macOS and target/relea
 
 Implemented source/compiler commands:
 
-- hz parse file.hz — parse source using the Rust-native Python 3.14 grammar adapter.
+- hz parse file.hz — parse source using the current Python-style syntax frontend.
 - hz check file.hz — run the currently supported static semantic checks.
 - hz object file.hz — emit a Cranelift native object for the supported subset.
 - hz link file.o — link a Hertz object into a native executable.
 - hz compile file.hz — compile and link a native executable.
 - hz run file.hz — compile, link and execute a native program.
 - hz doctor — inspect host linker and SDK prerequisites.
+- hz self-update — check and install the latest stable Hertz CLI release.
+- hz self-update --check — check for a newer release without installing it.
 - hz status — show implemented compiler stages and runtime limits.
 - hz version / hz --version — print the CLI version.
 - hz help / hz --help — print command help.
@@ -76,17 +78,36 @@ def main() -> int:
     return answer
 ~~~
 
-Hertz source must retain Python syntax. Do not introduce custom syntax such as fn, let, struct, trait, impl or brace-delimited blocks.
+Hertz uses Python-style syntax for its selected language profile, not all Python syntax. Do not introduce custom syntax such as fn, let, struct, trait, impl or brace-delimited blocks.
 
 ## Compatibility boundaries
 
-- The parser adapter targets Python 3.14 grammar; it is not yet a Hertz-owned parser.
+- The public compiler parser and semantic lowering now use the Hertz-owned Rust lexer, AST and parser for the selected syntax profile; Ruff parser dependencies have been removed.
 - Static semantics and executable lowering cover only the documented subset.
+- Function parameters and return types require annotations; supported local scalar types may be inferred. Any is explicit and never inferred. The native backend rejects Any until a dynamic runtime ABI is implemented.
 - The current native subset includes annotated scalar functions, int/bool locals, assignments, direct same-module calls, supported integer arithmetic/comparisons, if/else, while and returns.
 - Python int is arbitrary precision; the current Hertz int is signed 64-bit two's-complement with wrapping arithmetic.
 - Imports, collections, classes, exceptions, generators, comprehensions, async, I/O and a general-purpose standard library/runtime are not yet implemented for native execution.
 - No CPython runtime is embedded, linked, bundled, invoked or used as a fallback.
 - The current MIR verifier is an initial structural verifier. Typed semantic-IR-to-MIR lowering supports locals, scalar operations, direct calls, returns, if/else, while and short-circuit booleans; float literal payloads and full SSA/CFG verification remain pending. Cranelift consumes MIR only after verifier success.
+
+## Installers and self-update
+
+Linux x86_64 (glibc- and musl-based distributions):
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/hertz-language/hertz/main/scripts/install-hz.sh | sh
+~~~
+
+Windows x86_64, from PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/hertz-language/hertz/main/scripts/install-hz.ps1 | iex
+~~~
+
+The installers verify the SHA-256 sidecar before installing. The Linux installer uses a user-local install directory by default; set HERTZ_INSTALL_DIR to override it. The Windows installer uses the current user's LocalAppData directory and updates the user PATH. The v0.0.5 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 artifacts; publication is pending hosted CI and release gates. Native deb/rpm/AppImage/MSI packages, ARM64 and other CPU architectures are not yet provided.
+
+Use hz self-update --check to check for a stable release, or hz self-update to download, verify and install it. On Windows the replacement is applied after the current hz process exits. Self-update currently requires curl and the platform checksum tools.
 
 ## Project policies
 

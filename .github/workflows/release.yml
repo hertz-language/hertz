@@ -16,6 +16,11 @@ jobs:
             toolchain: 1.100.1
             asset: hz-linux-x86_64
             archive: tar.gz
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            toolchain: 1.100.1
+            asset: hz-linux-x86_64-musl
+            archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             toolchain: 1.100.1-x86_64-pc-windows-msvc
@@ -41,6 +46,8 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y binutils libc6-dev
+      - if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Verify source and tests
         run: |
           cargo fmt --all -- --check
@@ -98,9 +105,13 @@ jobs:
             echo "Unexpected CPython dependency in packaged executable" >&2
             exit 1
           fi
-          ldd verify/hz | tee compiler-dependencies.txt
-          if grep -qi python compiler-dependencies.txt; then
-            echo "Unexpected CPython dependency in Hertz compiler" >&2
+          if ldd verify/hz > compiler-dependencies.txt 2>&1; then
+            if grep -qi python compiler-dependencies.txt; then
+              echo "Unexpected CPython dependency in Hertz compiler" >&2
+              exit 1
+            fi
+          elif ! grep -Eqi 'not a dynamic executable|statically linked' compiler-dependencies.txt; then
+            cat compiler-dependencies.txt
             exit 1
           fi
           test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hz"
@@ -137,6 +148,20 @@ jobs:
             ${{ matrix.asset }}.${{ matrix.archive }}
             ${{ matrix.asset }}.${{ matrix.archive }}.sha256
           if-no-files-found: error
+      - name: Upload Linux installer
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hz-linux-installer
+          path: scripts/install-hz.sh
+          if-no-files-found: error
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hz-windows-installer
+          path: scripts/install-hz.ps1
+          if-no-files-found: error
   publish:
     name: Publish GitHub Release
     needs: build
@@ -151,4 +176,4 @@ jobs:
           generate_release_notes: true
           files: dist/*
           body: |
-            Hertz v0.0.4 compiler foundations release for Linux x86_64 and Windows x86_64. The Rust-native Python-syntax parser adapter, typed semantic frontend, verified MIR pipeline and Cranelift backend are independent of Python. The Cranelift backend supports only the documented int/bool executable subset; float values are represented in MIR but are not emitted natively. Linux native executable linking uses GNU ld and glibc development startup objects; Windows native executable linking uses the MSVC linker and Windows SDK. Both paths must pass the platform smoke tests before publication.
+            Hertz v0.0.5 experimental typed-language release for Linux x86_64 (glibc and musl) and Windows x86_64. Hertz uses Python-style syntax for a selected language profile, strict static checking, explicit Any as a dynamic type-system escape hatch, and basic local scalar inference. Function parameters and return types require explicit annotations. Any is not natively executable yet; the Cranelift backend supports only the documented native subset and rejects Any explicitly. The CLI includes stable-release self-update and SHA-256-verifying Linux and Windows installers. The public parser and semantic lowering use the Hertz-owned Rust lexer/parser/AST for the selected syntax profile; the parser does not target complete Python grammar. Linux linking requires GNU ld and glibc development startup objects; Windows linking requires the MSVC linker and Windows SDK.

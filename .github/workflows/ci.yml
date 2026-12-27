@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, staging, develop, feat/v0.0.3-rust-native-toolchain, feat/v0.0.4-foundations, work/v0.0.4-hz-cli]
+    branches: [main, staging, develop, feat/v0.0.3-rust-native-toolchain, feat/v0.0.4-foundations, work/v0.0.4-hz-cli, work/v0.0.5-rust-frontend]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,9 +19,15 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             toolchain: 1.100.1
+            asset: hz-linux-x86_64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            toolchain: 1.100.1
+            asset: hz-linux-x86_64-musl
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             toolchain: 1.100.1-x86_64-pc-windows-msvc
+            asset: hz-windows-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +48,20 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y binutils libc6-dev
+      - if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
+      - name: Validate Windows installer syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $source = Get-Content -Raw scripts/install-hz.ps1
+          [scriptblock]::Create($source) | Out-Null
+      - name: Validate Linux installer syntax
+        if: runner.os == 'Linux'
+        run: sh -n scripts/install-hz.sh
       - run: cargo build --workspace --release --target ${{ matrix.target }}
       - name: Rust-native frontend smoke test (Linux)
         if: runner.os == 'Linux'
@@ -80,10 +97,10 @@ jobs:
         run: |
           mkdir -p dist verify
           cp target/${{ matrix.target }}/release/hz dist/hz
-          tar -czf hz-linux-x86_64.tar.gz -C dist hz
-          sha256sum hz-linux-x86_64.tar.gz > hz-linux-x86_64.tar.gz.sha256
-          sha256sum -c hz-linux-x86_64.tar.gz.sha256
-          tar -xzf hz-linux-x86_64.tar.gz -C verify
+          tar -czf ${{ matrix.asset }}.tar.gz -C dist hz
+          sha256sum ${{ matrix.asset }}.tar.gz > ${{ matrix.asset }}.tar.gz.sha256
+          sha256sum -c ${{ matrix.asset }}.tar.gz.sha256
+          tar -xzf ${{ matrix.asset }}.tar.gz -C verify
           chmod +x verify/hz
           ./verify/hz doctor
           set +e
@@ -96,12 +113,25 @@ jobs:
             echo "Unexpected CPython dependency in packaged executable" >&2
             exit 1
           fi
-          ldd verify/hz | tee compiler-dependencies.txt
-          if grep -qi python compiler-dependencies.txt; then
-            echo "Unexpected CPython dependency in Hertz compiler" >&2
+          if ldd verify/hz > compiler-dependencies.txt 2>&1; then
+            if grep -qi python compiler-dependencies.txt; then
+              echo "Unexpected CPython dependency in Hertz compiler" >&2
+              exit 1
+            fi
+          elif ! grep -Eqi 'not a dynamic executable|statically linked' compiler-dependencies.txt; then
+            cat compiler-dependencies.txt
             exit 1
           fi
-          test "$(tar -tzf hz-linux-x86_64.tar.gz)" = "hz"
+          test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hz"
+      - name: Upload Linux compiler archive
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.tar.gz
+            ${{ matrix.asset }}.tar.gz.sha256
+          if-no-files-found: error
       - name: Package and verify Windows archive
         if: runner.os == 'Windows'
         shell: pwsh

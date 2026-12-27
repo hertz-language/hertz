@@ -2,6 +2,24 @@
 
 All notable Hertz changes are recorded here.
 
+## [0.0.5] — 2026-12-27
+
+### Added
+- Explicit Any type-algebra support as an opt-in dynamic escape hatch; Any is never inferred.
+- Basic scalar local type inference for the supported semantic subset.
+- Strict inferred-local reassignment checks and diagnostics for local values whose type cannot be inferred.
+
+### Changed
+- Hertz language direction is a strictly statically typed language with a selected Python-style syntax profile, not a complete Python implementation.
+- Function parameters and return types require explicit annotations.
+- object remains distinct from Any; it does not disable static checking.
+
+### Limitations
+- The public parser and semantic lowering now use the Hertz-owned Rust lexer, parser and AST for the selected syntax profile; Ruff parser dependencies are removed.
+- Any is recognized and checked by the semantic type system, but has no native dynamic representation or code generation. Native compilation rejects Any explicitly.
+- The syntax profile, type checker, runtime and backend remain experimental and only partially implemented.
+- Linux glibc/musl and Windows installer scripts and the CLI self-updater are implemented for the x86_64 release artifacts; distribution packages such as deb/rpm/AppImage and signed release artifacts remain future work.
+
 ## [0.0.4] — 2026-12-27
 
 ### Added

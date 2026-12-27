@@ -1,6 +1,6 @@
 # Getting started with Hertz
 
-Hertz is an experimental Rust-implemented compiler for a statically checked subset of Python-syntax source. It is not a complete Python implementation. Read the [compatibility matrix](COMPATIBILITY-MATRIX.md) before relying on language features.
+Hertz is an experimental Rust-implemented compiler for a strictly statically typed language with a selected Python-style syntax profile. It is not a complete Python implementation. Read the [compatibility matrix](COMPATIBILITY-MATRIX.md) before relying on language features.
 
 ## 1. Install prerequisites
 

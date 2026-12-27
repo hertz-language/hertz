@@ -4,11 +4,15 @@
 **Applies to:** Hertz v0.x development
 **Status:** Project policy; release-specific guarantees remain defined by the tagged release specification and compatibility matrix.
 
-## 1. Source grammar reference
+## 1. Source-language profile
 
-Hertz v0.0.3 and the current v0.0.4 development branch target **Python 3.14 grammar**. The current implementation uses Ruff's Rust Python parser adapter (the `ruff_python_parser` 0.0.25 family); it is not a Hertz-owned parser. Parser acceptance is not proof of full grammar conformance: the current evidence is representative fixtures and the compatibility matrix explicitly records this limitation.
+Hertz is an independent, strictly statically typed language with Python-style syntax. It intentionally supports a selected, versioned syntax profile, not every Python 3.14 grammar production, Python runtime semantics or third-party Python package compatibility.
 
-A future release must pin one grammar reference version and parser implementation in its compatibility matrix. Updating the Python grammar reference requires a reviewed compatibility proposal, a versioned valid/invalid differential corpus, documented syntax additions/removals, parser regression tests, and a release-note entry. A grammar update must not silently change the meaning of already-supported programs.
+Python 3.14 is a reference baseline for selected syntax forms, not a promise of full grammar compatibility. The public compiler parser and semantic lowering use the Hertz-owned Rust lexer, AST and parser. Ruff parser dependencies have been removed. The parser implements only the versioned Hertz profile, not complete Python grammar.
+
+Every accepted source construct must be included in the versioned Hertz profile and classified independently as parsed, type-checked, lowered and native-executable. Unsupported constructs must be rejected with diagnostics rather than silently ignored or delegated to Python.
+
+Changes to the profile require a reviewed proposal, a versioned valid/invalid fixture corpus, documented semantic consequences, parser regression tests and a release-note entry. The profile may add Python-style forms without adopting unrelated Python features.
 
 ## 2. Capability vocabulary
 
@@ -47,11 +51,19 @@ The following deviations are intentional and release-scoped, not claims about fu
 
 Any new deviation must be recorded with an identifier, affected release, rationale, examples, migration impact, tests and compatibility-matrix entry before release.
 
-## 5. Syntax and language design constraint
+## 5. Syntax and type-system constraints
 
-Hertz source syntax remains Python-compatible. New language capabilities must use Python grammar forms and must not introduce proprietary declaration or block syntax such as `fn`, `let`, braces, `struct`, `trait` or `impl`. Runtime and static semantics may differ where explicitly specified, but syntax must not be silently extended with non-Python constructs.
+Hertz source uses Python-style syntax for the selected language profile. New language capabilities must use Python grammar forms and must not introduce proprietary declaration or block syntax such as fn, let, braces, struct, trait or impl. Hertz does not target all Python syntax or Python runtime behavior.
 
-No CPython execution fallback or C-source generation is permitted. Native library interoperability is a separate explicit ABI feature and does not weaken this constraint.
+Hertz is strictly statically typed by default:
+- Function parameters and return types require explicit annotations.
+- Local variables may infer a type only from an unambiguous supported initializer.
+- Unresolved or uninferable values are errors and never become Any implicitly.
+- Any is the explicit dynamic escape hatch. It is never inferred and does not disable ownership/borrowing checks.
+- object is a safe top type, not a dynamic escape hatch; type-specific operations require narrowing.
+- A type-correct Any value may still be unsupported by a backend. Until a dynamic runtime ABI exists, native code generation rejects Any.
+
+No CPython execution fallback or C-source generation is permitted. Native library interoperability is a separate explicit ABI feature.
 
 ## 6. Evolution and compatibility policy
 

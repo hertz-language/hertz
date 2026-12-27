@@ -1,3 +1,5 @@
+mod updater;
+
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -6,7 +8,7 @@ use std::{
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Parse source using the Rust-native Ruff Python grammar frontend.
+/// Parse source using the Hertz-owned Rust parser for the selected syntax profile.
 /// Parsing is independent from Python; semantic and native lowering are separate
 /// stages with their own explicit implementation coverage.
 fn parse_source(path: &Path, format: &str) -> Result<(), String> {
@@ -16,7 +18,7 @@ fn parse_source(path: &Path, format: &str) -> Result<(), String> {
         .map_err(|items| render_diagnostics(items, &source, format))?;
 
     println!(
-        "OK: Rust-native Python grammar syntax parsed; {} top-level statement(s).",
+        "OK: Hertz-owned Rust parser parsed the syntax profile; {} top-level statement(s).",
         parsed.top_level_statements
     );
     Ok(())
@@ -134,6 +136,7 @@ fn usage() {
     println!("  hz compile <file.py|file.hz>  Compile and link a native executable");
     println!("  hz run <file.py|file.hz>      Compile, link and execute a native program");
     println!("  hz version");
+    println!("  hz self-update [--check] [--version VERSION]");
     println!("  hz doctor");
     println!("  hz status");
     println!();
@@ -164,6 +167,13 @@ fn main() -> ExitCode {
             println!("hz {VERSION}");
             ExitCode::SUCCESS
         }
+        Some("self-update") => match updater::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("hz self-update: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Some("doctor") => match hertz_linker::check_environment() {
             Ok(summary) => {
                 println!("{summary}");

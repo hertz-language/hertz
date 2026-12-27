@@ -1,27 +1,37 @@
-# 05 — Compiler architecture
+# Hertz compiler architecture
 
-## Intended pipeline
+## Current pipeline
 
-Source loading -> Rust-native Python 3.14 parser -> Hertz-owned source AST -> name resolution/import graph -> static type checking -> typed HIR -> backend-neutral MIR/control-flow graph -> optimization -> Cranelift native backend -> object generation -> platform linker against the independent Hertz runtime -> reproducible packaging.
+Source text -> Hertz-owned Rust lexer -> Hertz-owned AST parser for the selected Python-style syntax profile -> strict semantic/type checking -> ownership analysis -> typed semantic IR -> verified MIR -> Cranelift object generation -> platform linker.
 
-## v0.0.3 implementation state
+The parser, semantic frontend and compiler are implemented in Rust. Hertz does not invoke Python, embed CPython or generate C as a fallback.
 
-The current release candidate connects `hertz-parser`, `hertz-semantic`, `hertz-codegen`, and `hertz-linker` into a Rust-native pipeline. The parser uses pinned Ruff Python parser crates configured for Python 3.14 grammar. The semantic frontend lowers a deliberately narrow source subset into a typed IR. Cranelift emits native object code for annotated integer/boolean functions, locals, assignments, direct calls, supported arithmetic/comparisons, branches, loops and returns.
+## v0.0.5 implementation state
 
-Linux x86_64 linking uses GNU `ld` with glibc startup objects. Windows x86_64 linking uses MSVC `link.exe`, a generated `mainCRTStartup` wrapper, and the Windows SDK `kernel32.lib` import library. The executable entrypoint is `main() -> int` with no parameters. The compiler path does not invoke Python or generate C.
+The public parser uses the Hertz-owned lexer, AST and parser. Semantic source lowering consumes the Hertz-owned AST; Ruff parser and AST dependencies have been removed. The grammar is intentionally a selected profile, not complete Python 3.14 grammar.
 
-This is not a general-purpose runtime or complete Python implementation. There is no Hertz standard library, import graph, object model, heap/GC, string/collection runtime, package manager, formatter, LSP or self-hosting in this milestone. The exact v0.0.3 release contract is documented in `19-v0.0.3-release-scope.md`; the machine-readable capability record is `compatibility-matrix.json`.
+The current semantic frontend requires explicit function parameter and return annotations. It infers supported local scalar expressions, fixes the inferred local type and rejects incompatible reassignment. Any is an explicit dynamic escape hatch, never inferred; it propagates through the supported semantic expression subset while ownership checks still apply. object is a safe top type, not Any. The native backend rejects Any and object until their runtime representations and ABI are implemented.
+
+The compiler lowers the supported typed semantic IR into verified MIR. Cranelift emits native object code for the documented int/bool subset, local slots, direct calls, supported arithmetic/comparisons, branches, loops and returns. Float values are represented in MIR but are not emitted natively.
+
+Linux x86_64 glibc linking uses GNU ld with glibc startup objects. The CLI also has a static musl build for musl-based distributions, but generated native linking on a musl host is not yet supported. Windows x86_64 linking uses MSVC link.exe and the Windows SDK. Local Linux release verification and cross-target checks for musl, Windows MSVC and Windows GNU pass; hosted Linux/musl/Windows release CI remains a release gate.
+
+## CLI and distribution
+
+The CLI executable is hz. The v0.0.5 development branch adds stable-release self-update, explicit version selection, SHA-256 verification, binary smoke testing, Linux atomic replacement/rollback and a Windows post-exit replacement helper.
+
+Bootstrap installers are provided for Linux x86_64 on glibc- and musl-based distributions and Windows x86_64. Native deb/rpm/AppImage/MSI packages, additional CPU architectures, release signing, integrated uninstall and native linking on musl hosts remain future work.
+
+## Explicit limitations
+
+This is not a complete Python implementation or general-purpose Hertz runtime. The current language profile does not yet provide a complete class/object model, imports/module resolution, exceptions, pattern matching, generators, async execution, generics, protocols, dynamic Any/object runtime, full borrow checking, standard library or package registry.
+
+Parser acceptance, static type checking, MIR lowering, native execution and runtime behavior are separate capabilities. Unsupported syntax or semantics must produce diagnostics and must never be silently dropped.
 
 ## Backend decision
 
-Cranelift is the current implementation candidate because the object backend can be embedded in the Rust compiler and targets native object generation. The decision remains provisional until the implementation is benchmarked and validated for Linux and Windows, including debug metadata, link integration, binary size, compile time, and runtime behavior.
-
-## IR requirements
-
-The IR must represent primitive and aggregate values, control flow, calls, errors, module boundaries, ownership/lifetime operations, source locations and native ABI calls. It must not encode CPython object handles or require CPython runtime services.
-
-Optimization candidates include constant folding, propagation, dead-code elimination, inlining, bounds-check elimination where proven safe, loop transformations, specialization, vectorization and link-time optimization. Every pass requires correctness tests.
+Cranelift is the current native backend. It remains behind the backend interface and must not be treated as part of the normative language specification. Backend-specific ABI and platform details belong in this architecture document and the compatibility matrix.
 
 ## Release honesty
 
-v0.0.3 is explicitly an experimental compiler prototype for the documented subset. It must not claim full Python compatibility or a general Hertz runtime. Release is gated on the exact Linux and Windows builds, tests, native link/run smoke tests, dependency inspection, and packaged-archive verification passing on the same commit.
+A release may claim only the syntax, semantic and runtime capabilities that are represented in the compatibility matrix and verified by tests on the claimed platforms. Linux and Windows builds, tests, native link/run smoke tests, installer validation, packaged artifacts and updater verification are required before publishing v0.0.5.

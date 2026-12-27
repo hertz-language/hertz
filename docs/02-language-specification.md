@@ -5,7 +5,7 @@
 ## Normative syntax direction
 
 - Canonical Hertz source uses `.hz` files.
-- Source syntax follows Python 3.14 grammar; the current parser is a Rust-native Ruff parser adapter configured for that grammar version.
+- Source syntax follows a versioned Hertz language profile built from selected Python-style constructs. Hertz does not target all Python grammar productions or Python runtime compatibility. The public parser uses the Hertz-owned Rust lexer, AST and parser for the selected syntax profile.
 - `.py` is accepted as an input/migration extension, not as a promise of arbitrary Python compatibility.
 - Hertz uses Python syntax forms such as `def`, `return`, `if`, `while`, annotations, and indentation. Proprietary `fn`, `let`, `struct`, `trait`, or `impl` syntax is not part of the source language.
 - Parser acceptance, type checking, native lowering, runtime behavior, standard-library support and package compatibility are separate capabilities.
@@ -17,9 +17,9 @@ The current executable subset is documented precisely in `18-v0.0.3-subset-seman
 
 ## Static type policy
 
-Hertz is strictly statically checked. No implicit `Any`, dynamic escape hatch, or unresolved type fallback is permitted. Type inference may be introduced only when the compiler can prove a unique type. Public and cross-module signatures will require stable, explicit contracts as module support is added.
+Hertz is strictly statically checked by default. Function parameters and return types require explicit annotations. Local variables may infer a type from an unambiguous supported initializer. Any is the explicit dynamic escape hatch and is never inferred; unresolved types remain errors. object is not dynamic and requires supported narrowing. Ownership rules still apply to Any. The current native backend rejects Any because its dynamic representation is not implemented.
 
-Python `int` is arbitrary precision. Hertz v0.0.3 `int` is signed 64-bit two's-complement with wrapping arithmetic; it is not semantically interchangeable with Python `int`. See the subset semantics document.
+Python int is arbitrary precision. Hertz v0.0.3 int is signed 64-bit two's-complement with wrapping arithmetic; it is not semantically interchangeable with Python int. See the subset semantics document.
 
 ## Compilation and implementation boundary
 
@@ -33,9 +33,11 @@ v0.0.3 does not contain a general-purpose Hertz runtime or standard library. The
 
 ## Compatibility policy
 
-The machine-readable capability record is `compatibility-matrix.json`; the human-readable view is `COMPATIBILITY-MATRIX.md`. No unqualified “Python-compatible” or “full Python 3.14 support” claim is permitted. The current parser dependency is not a Hertz-owned parser and full grammar differential conformance remains future work.
+The machine-readable capability record is `compatibility-matrix.json`; the human-readable view is `COMPATIBILITY-MATRIX.md`. No unqualified “Python-compatible” or “full Python 3.14 support” claim is permitted. Hertz supports a selected Python-style syntax profile, not all Python syntax. The public parser and semantic lowering use the Hertz-owned Rust lexer, parser and AST.
 
 
 ## Versioned compatibility and evolution policy
 
-See `22-language-compatibility-and-evolution.md` for the normative capability vocabulary, grammar-version policy, known v0.0.3 semantic deviations, compatibility dimensions, and change-control rules. The machine-readable compatibility matrix carries these classifications for tooling. The current release remains explicitly experimental; this policy does not upgrade the parser adapter into a Hertz-owned frontend or imply full Python conformance.
+See `22-language-compatibility-and-evolution.md` for the normative capability vocabulary, grammar-version policy, known v0.0.3 semantic deviations, compatibility dimensions, and change-control rules. The machine-readable compatibility matrix carries these classifications for tooling. The current release remains explicitly experimental; the public frontend is Hertz-owned, but the selected syntax profile does not imply full Python conformance.
+
+The selected Python-style syntax profile and its parser/type-checker/backend status are defined in [40-hertz-syntax-profile.md](40-hertz-syntax-profile.md).
