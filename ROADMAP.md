@@ -1,6 +1,10 @@
 # Hertz roadmap
 
-## Current milestone — v0.0.3 experimental native compiler
+## Current milestone — v0.0.4 foundations (in development)
+
+The current development branch adds a shared source-aware diagnostic model, connects parser diagnostics to semantic/CLI output, introduces a backend-independent MIR model with a structural verifier, and adds automated validation for the complete 50-module standard-library inventory. It does not yet include a Hertz-owned lexer/parser, runtime, memory model, MIR lowering pipeline, module loader, package manager or standard library. The parser is still a Ruff Python 3.14 adapter. See [`docs/20-v0.0.4-foundations.md`](docs/20-v0.0.4-foundations.md) and [`task.md`](task.md). v0.0.4 must not be released until its agreed scope passes the Linux and Windows gates.
+
+## Previous milestone — v0.0.3 experimental native compiler
 
 The v0.0.3 branch replaces the v0.0.2 Python AST + C bootstrap with a Rust-native parser adapter, restricted static checker, Cranelift object backend, and native Linux/Windows x86_64 linkers. It targets only the executable subset documented in `docs/19-v0.0.3-release-scope.md`.
 

@@ -3,6 +3,7 @@
 //! The AST-to-HIR lowering pass is intentionally separate. This crate rejects
 //! unsupported or unresolved types instead of silently introducing `Any`.
 
+use hertz_diagnostics::{Diagnostic as SharedDiagnostic, SourceSpan};
 use hertz_types::Type;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -111,6 +112,27 @@ pub enum BooleanOperator {
 pub struct Diagnostic {
     pub function: String,
     pub message: String,
+    pub code: &'static str,
+    pub span: Option<SourceSpan>,
+}
+
+impl Diagnostic {
+    fn new(function: impl Into<String>, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            function: function.into(),
+            message: message.into(),
+            code,
+            span: None,
+        }
+    }
+    #[must_use]
+    pub fn into_shared(self, source: Option<&str>) -> SharedDiagnostic {
+        let diagnostic = SharedDiagnostic::error(self.code, self.message);
+        match (source, self.span) {
+            (Some(name), Some(span)) => diagnostic.at(name, span),
+            _ => diagnostic,
+        }
+    }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CheckedModule {
@@ -132,19 +154,21 @@ pub fn check_module(module: &Module) -> Result<CheckedModule, Vec<Diagnostic>> {
     let mut signatures = BTreeMap::new();
     for function in &module.functions {
         if signatures.contains_key(&function.name) {
-            diagnostics.push(Diagnostic {
-                function: function.name.clone(),
-                message: "duplicate function declaration".into(),
-            });
+            diagnostics.push(Diagnostic::new(
+                function.name.clone(),
+                "HRT2001",
+                "duplicate function declaration",
+            ));
             continue;
         }
         let mut names = BTreeSet::new();
         for parameter in &function.parameters {
             if !names.insert(&parameter.name) {
-                diagnostics.push(Diagnostic {
-                    function: function.name.clone(),
-                    message: format!("duplicate parameter '{}'", parameter.name),
-                });
+                diagnostics.push(Diagnostic::new(
+                    function.name.clone(),
+                    "HRT2002",
+                    format!("duplicate parameter '{}'", parameter.name),
+                ));
             }
         }
         signatures.insert(
@@ -197,10 +221,8 @@ struct FunctionChecker<'a> {
 }
 impl FunctionChecker<'_> {
     fn error(&mut self, message: String) {
-        self.diagnostics.push(Diagnostic {
-            function: self.function.into(),
-            message,
-        });
+        self.diagnostics
+            .push(Diagnostic::new(self.function, "HRT2003", message));
     }
     fn lookup(&self, name: &str) -> Option<&Type> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
@@ -595,17 +617,33 @@ mod tests {
 /// Returns syntax or semantic-lowering diagnostics when source cannot be
 /// represented by the current typed IR.
 pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
-    let parsed = hertz_parser::parse_module_ast(source).map_err(|message| {
-        vec![Diagnostic {
-            function: "<module>".into(),
-            message,
-        }]
+    let parsed = hertz_parser::parse_module_ast_with_diagnostics(source).map_err(|items| {
+        items
+            .into_iter()
+            .map(|item| Diagnostic {
+                function: "<module>".into(),
+                message: if item.code == hertz_parser::SYNTAX_ERROR_CODE {
+                    format!("syntax error: {}", item.message)
+                } else {
+                    item.message
+                },
+                code: item.code,
+                span: Some(SourceSpan::new(
+                    item.start_byte,
+                    item.end_byte,
+                    item.line,
+                    item.column,
+                    item.end_line,
+                    item.end_column,
+                )),
+            })
+            .collect::<Vec<_>>()
     })?;
     let mut diagnostics = Vec::new();
     let mut functions = Vec::new();
     for statement in &parsed.body {
         let ruff_python_ast::Stmt::FunctionDef(function) = statement else {
-            diagnostics.push(Diagnostic { function: "<module>".into(), message: format!("module statement {statement:?} is not supported by the initial Rust semantic frontend") });
+            diagnostics.push(Diagnostic::new("<module>", "HRT2100", format!("module statement {statement:?} is not supported by the initial Rust semantic frontend")));
             continue;
         };
         if function.is_async
@@ -619,7 +657,7 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
                 .iter()
                 .any(|parameter| parameter.default().is_some())
         {
-            diagnostics.push(Diagnostic { function: function.name.to_string(), message: "async, decorated, generic, variadic, keyword-only, and default-parameter functions are not supported by the initial Rust semantic frontend".into() });
+            diagnostics.push(Diagnostic::new(function.name.to_string(), "HRT2101", "async, decorated, generic, variadic, keyword-only, and default-parameter functions are not supported by the initial Rust semantic frontend"));
             continue;
         }
         let mut parameters = Vec::new();
@@ -629,20 +667,22 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
                     name: parameter.name().to_string(),
                     ty,
                 }),
-                None => diagnostics.push(Diagnostic {
-                    function: function.name.to_string(),
-                    message: format!(
+                None => diagnostics.push(Diagnostic::new(
+                    function.name.to_string(),
+                    "HRT2102",
+                    format!(
                         "parameter '{}' requires a supported explicit type annotation",
                         parameter.name()
                     ),
-                }),
+                )),
             }
         }
         let Some(returns) = function.returns.as_deref().and_then(annotation_type) else {
-            diagnostics.push(Diagnostic {
-                function: function.name.to_string(),
-                message: "function requires an explicit supported return annotation".into(),
-            });
+            diagnostics.push(Diagnostic::new(
+                function.name.to_string(),
+                "HRT2102",
+                "function requires an explicit supported return annotation",
+            ));
             continue;
         };
         let body = lower_statements(&function.body, function.name.as_str(), &mut diagnostics);
@@ -679,27 +719,27 @@ fn lower_statements(
         match statement {
             ruff_python_ast::Stmt::AnnAssign(assignment) => {
                 let ruff_python_ast::Expr::Name(target) = assignment.target.as_ref() else {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: "annotated assignment target must be a local name".into(),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        "annotated assignment target must be a local name",
+                    ));
                     continue;
                 };
                 let Some(annotation) = annotation_type(&assignment.annotation) else {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: format!("unsupported annotation for '{}'", target.id),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        format!("unsupported annotation for '{}'", target.id),
+                    ));
                     continue;
                 };
                 let Some(value) = assignment.value.as_deref() else {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: format!(
-                            "local '{}' must be initialized at declaration",
-                            target.id
-                        ),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        format!("local '{}' must be initialized at declaration", target.id),
+                    ));
                     continue;
                 };
                 if let Some(value) = lower_expression(value, function, diagnostics) {
@@ -712,18 +752,19 @@ fn lower_statements(
             }
             ruff_python_ast::Stmt::Assign(assignment) => {
                 if assignment.targets.len() != 1 {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: "chained and multiple assignment targets are not supported yet"
-                            .into(),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        "chained and multiple assignment targets are not supported yet",
+                    ));
                     continue;
                 }
                 let ruff_python_ast::Expr::Name(target) = &assignment.targets[0] else {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: "assignment target must be a local name".into(),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        "assignment target must be a local name",
+                    ));
                     continue;
                 };
                 if let Some(value) = lower_expression(&assignment.value, function, diagnostics) {
@@ -756,7 +797,11 @@ fn lower_statements(
                 let mut else_body = Vec::new();
                 for clause in &statement.elif_else_clauses {
                     if clause.test.is_some() {
-                        diagnostics.push(Diagnostic { function: function.into(), message: "elif clauses are not supported in the initial Rust semantic frontend".into() });
+                        diagnostics.push(Diagnostic::new(
+                            function,
+                            "HRT2102",
+                            "elif clauses are not supported in the initial Rust semantic frontend",
+                        ));
                     } else {
                         else_body = lower_statements(&clause.body, function, diagnostics);
                     }
@@ -776,12 +821,13 @@ fn lower_statements(
                 lowered.push(Statement::While { condition, body });
             }
             ruff_python_ast::Stmt::Pass(_) => lowered.push(Statement::Pass),
-            other => diagnostics.push(Diagnostic {
-                function: function.into(),
-                message: format!(
+            other => diagnostics.push(Diagnostic::new(
+                function,
+                "HRT2102",
+                format!(
                     "statement {other:?} is not supported by the initial Rust semantic frontend"
                 ),
-            }),
+            )),
         }
     }
     lowered
@@ -794,11 +840,14 @@ fn lower_expression(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Expression> {
     use ruff_python_ast::{CmpOp, Expr, Number, Operator, UnaryOp};
-    let unsupported = || Diagnostic {
-        function: function.into(),
-        message: format!(
-            "expression {expression:?} is not supported by the initial Rust semantic frontend"
-        ),
+    let unsupported = || {
+        Diagnostic::new(
+            function,
+            "HRT2102",
+            format!(
+                "expression {expression:?} is not supported by the initial Rust semantic frontend"
+            ),
+        )
     };
     match expression {
         Expr::NoneLiteral(_) => Some(Expression::None),
@@ -808,10 +857,11 @@ fn lower_expression(
                 if let Some(value) = integer.as_i64() {
                     Some(Expression::Int(value))
                 } else {
-                    diagnostics.push(Diagnostic {
-                        function: function.into(),
-                        message: "integer literal exceeds the initial i64 HIR range".into(),
-                    });
+                    diagnostics.push(Diagnostic::new(
+                        function,
+                        "HRT2102",
+                        "integer literal exceeds the initial i64 HIR range",
+                    ));
                     None
                 }
             }
@@ -894,12 +944,11 @@ fn lower_expression(
                 return None;
             };
             if !value.arguments.keywords.is_empty() {
-                diagnostics.push(Diagnostic {
-                    function: function.into(),
-                    message:
-                        "keyword arguments are not supported by the initial Rust semantic frontend"
-                            .into(),
-                });
+                diagnostics.push(Diagnostic::new(
+                    function,
+                    "HRT2102",
+                    "keyword arguments are not supported by the initial Rust semantic frontend",
+                ));
                 return None;
             }
             let arguments = value
@@ -941,5 +990,17 @@ mod source_lowering_tests {
                 .iter()
                 .any(|error| error.message.contains("not supported"))
         );
+    }
+}
+
+#[cfg(test)]
+mod structured_diagnostic_tests {
+    use super::lower_source;
+    #[test]
+    fn parser_diagnostics_survive_semantic_frontend_boundary() {
+        let errors = lower_source("def broken(:\n    pass\n").expect_err("invalid syntax");
+        assert_eq!(errors[0].code, "HRT1001");
+        assert!(errors[0].span.is_some());
+        assert!(errors[0].span.expect("source span").line >= 1);
     }
 }

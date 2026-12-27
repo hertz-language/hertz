@@ -22,3 +22,5 @@ This documentation describes the proposed Hertz language and runtime. It is a re
 - **Proposed:** design under consideration.
 - **Target:** measurable objective requiring validation.
 - **Blocked:** dependent on an unresolved decision or technical constraint.
+
+- [v0.0.4 foundations](21-v0.0.4-foundations.md) — shared diagnostics, initial MIR verifier and inventory validation.

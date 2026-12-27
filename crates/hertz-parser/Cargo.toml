@@ -13,3 +13,7 @@ workspace = true
 ruff_python_parser = "0.0.25"
 ruff_python_ast = "0.0.25"
 ruff_text_size = "0.0.25"
+
+
+[dependencies.hertz-diagnostics]
+path = "../hertz-diagnostics"

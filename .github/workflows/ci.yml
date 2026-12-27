@@ -25,8 +25,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate machine-readable compatibility matrix
-        run: node -e "JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json', 'utf8'))"
+      - name: Validate compatibility matrix and mandatory standard-library inventory
+        run: python3 scripts/validate_task_inventory.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}

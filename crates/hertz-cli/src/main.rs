@@ -12,8 +12,14 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn parse_source(path: &Path) -> Result<(), String> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("{}: cannot read source: {error}", path.display()))?;
-    let parsed = hertz_parser::parse_source(&source)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let parsed = hertz_parser::parse_source_diagnostics(&source, &path.display().to_string())
+        .map_err(|items| {
+            items
+                .into_iter()
+                .map(|item| item.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })?;
 
     println!(
         "OK: Rust-native Python grammar syntax parsed; {} top-level statement(s).",
@@ -28,14 +34,22 @@ fn check_source(path: &Path) -> Result<(), String> {
     let module = hertz_semantic::lower_source(&source).map_err(|diagnostics| {
         diagnostics
             .into_iter()
-            .map(|diagnostic| format!("{}: error: {}", diagnostic.function, diagnostic.message))
+            .map(|diagnostic| {
+                diagnostic
+                    .into_shared(Some(&path.display().to_string()))
+                    .to_string()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     })?;
     let checked = hertz_semantic::check_module(&module).map_err(|diagnostics| {
         diagnostics
             .into_iter()
-            .map(|diagnostic| format!("{}: error: {}", diagnostic.function, diagnostic.message))
+            .map(|diagnostic| {
+                diagnostic
+                    .into_shared(Some(&path.display().to_string()))
+                    .to_string()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     })?;

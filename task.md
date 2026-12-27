@@ -96,7 +96,14 @@ The following items are recorded as completed for the published v0.0.3 release. 
 - [x] Add parser tests for structured syntax diagnostics and Unicode source locations.
 - [x] Run workspace tests: 34 tests pass (10 CLI E2E, 7 codegen, 2 linker, 7 parser, 6 semantic, 2 type-system).
 - [x] Run workspace Clippy with warnings denied, formatting check and git diff --check successfully.
-- [ ] Extend structured diagnostics to semantic analysis and CLI output with consistent severity, source labels and codes.
+- [x] Add a shared diagnostic crate with stable codes, severity, source spans, labels, notes and suggestions.
+- [x] Preserve parser source spans and stable syntax diagnostic codes across the semantic-lowering boundary.
+- [x] Emit structured, source-labelled diagnostics from CLI parse/check commands while preserving the legacy “syntax error” phrase.
+- [x] Add the initial backend-independent MIR data model and structural verifier for blocks, SSA values, branches, calls and returns.
+- [x] Add MIR positive/negative verifier tests and semantic diagnostic boundary regression test.
+- [x] Add CI validation for the exact 50-module standard-library inventory and compatibility-matrix JSON.
+- [ ] Extend syntax diagnostics with multi-error parser recovery, source labels on every semantic diagnostic, precise semantic spans, notes and suggestions.
+- [ ] Lower the existing typed semantic IR into MIR and require MIR verification before native code generation.
 
 ## 3. Frontend, grammar and diagnostics
 
@@ -105,9 +112,13 @@ The following items are recorded as completed for the published v0.0.3 release. 
 - [ ] Preserve source spans and source mapping through AST, semantic analysis, IR and code generation.
 - [ ] Build a versioned Python grammar differential corpus covering valid and invalid syntax.
 - [ ] Expand grammar conformance beyond representative fixtures and publish coverage results.
-- [~] Add parser-level structured diagnostics with stable codes, UTF-8 byte ranges and one-based line/column positions; semantic diagnostic unification, severity, source labels, notes and suggestions remain pending.
+- [x] Add parser-level structured diagnostics with stable codes, UTF-8 byte ranges and one-based line/column positions.
+- [x] Introduce a shared diagnostic representation with severity, optional source span, labels, notes and suggestions.
+- [~] Emit parser diagnostics with full source mapping and semantic diagnostics with stable codes; precise semantic expression spans, parser recovery, and contextual notes/suggestions remain pending.
 - [ ] Add parser error recovery so one malformed construct does not unnecessarily suppress later diagnostics.
 - [x] Expose structured parser diagnostics through the parser crate while retaining the formatted-string compatibility API.
+- [x] Format parser and semantic diagnostics consistently in CLI parse/check output.
+- [ ] Implement robust parser error recovery and diagnostic deduplication.
 - [ ] Preserve comments/trivia where needed by formatter, refactoring and source tooling.
 - [ ] Add parser fuzzing and regression fixtures for every fixed parser defect.
 
@@ -128,6 +139,9 @@ The following items are recorded as completed for the published v0.0.3 release. 
 ## 5. IR, compiler and optimization
 
 - [x] Implement the current typed semantic IR and Cranelift object backend for the v0.0.3 subset.
+- [x] Add an initial backend-independent MIR crate with explicit basic blocks, SSA-like value IDs, instructions and terminators.
+- [x] Add a structural MIR verifier for block identity/targets, SSA definitions, call targets, branch conditions and return contracts.
+- [ ] Lower typed semantic IR into MIR and make verification a mandatory gate before backend lowering.
 - [ ] Design a backend-independent verified MIR with explicit invariants.
 - [ ] Define and test lowering contracts between AST, typed IR, MIR and backend IR.
 - [ ] Add an IR verifier and negative tests for invalid IR states.
@@ -344,7 +358,7 @@ A feature or standard-library module is complete only when all applicable criter
 - [x] Keep detailed architecture and design decisions in `docs/` rather than repeating their full contents here.
 - [ ] Link each pending task to its relevant design document, implementation crate/repository, owner and milestone.
 - [ ] Keep `task.md`, `ROADMAP.md`, `docs/compatibility-matrix.json` and release notes consistent.
-- [ ] Add automated inventory validation so CI fails if any of the 50 required standard-library modules is missing or duplicated.
+- [x] Add automated inventory validation so CI fails if any of the 50 required standard-library modules is missing or duplicated.
 - [ ] Review and update statuses using implementation and test evidence at every milestone.
 
 ---
@@ -353,13 +367,13 @@ A feature or standard-library module is complete only when all applicable criter
 
 These are sequencing priorities, not a replacement for the full checklist:
 
-1. [ ] Formalize the language specification and compatibility contract.
-2. [ ] Build the Hertz-owned frontend, AST, source mapping and structured diagnostics.
-3. [ ] Design the verified MIR and define compiler/runtime ABI boundaries.
-4. [ ] Implement the runtime value and memory model.
-5. [ ] Implement Python-compatible imports and module resolution.
-6. [ ] Expand type-system and executable language features.
-7. [ ] Implement the 50-module standard library in dependency-aware phases; keep networking tracked but lower priority.
-8. [ ] Build package/build tooling, formatter, linter, test runner, LSP and debugger.
-9. [ ] Expand security, conformance, performance and platform validation.
-10. [ ] Progress toward HME and self-hosting only after the language/runtime foundations are stable.
+1. [ ] Specify v0.0.4 feature semantics and publish a versioned compatibility contract.
+2. [ ] Build Hertz-owned lexer, syntax tree and parser; remove the Ruff adapter only after grammar differential coverage is sufficient.
+3. [ ] Add source spans to typed HIR, lower typed HIR into MIR and enforce MIR verification before Cranelift.
+4. [ ] Specify and implement the runtime ABI, value representation and memory ownership model.
+5. [ ] Implement Python-compatible imports and deterministic module resolution.
+6. [ ] Expand static semantics with flow analysis and well-defined numeric/string semantics.
+7. [ ] Implement core runtime and standard-library modules in dependency-aware phases; retain all 50 module inventory entries.
+8. [ ] Add formatter, linter, test runner, LSP and debugger against stable compiler interfaces.
+9. [ ] Expand security, grammar conformance, performance and supported-platform validation.
+10. [ ] Progress toward HME and self-hosting only after language/runtime foundations are stable.

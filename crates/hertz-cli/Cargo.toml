@@ -14,3 +14,4 @@ hertz-parser = { path = "../hertz-parser" }
 hertz-semantic = { path = "../hertz-semantic" }
 hertz-codegen = { path = "../hertz-codegen" }
 hertz-linker = { path = "../hertz-linker" }
+hertz-diagnostics = { path = "../hertz-diagnostics" }

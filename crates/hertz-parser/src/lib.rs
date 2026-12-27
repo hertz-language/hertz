@@ -121,6 +121,37 @@ pub fn parse_module_ast_with_diagnostics(
     Ok(parsed.into_syntax())
 }
 
+/// Parse source and convert parser failures to the shared diagnostic model.
+///
+/// # Errors
+/// Returns source-aware diagnostics when the source is invalid.
+pub fn parse_source_diagnostics(
+    source: &str,
+    source_name: &str,
+) -> Result<ParseSummary, Vec<hertz_diagnostics::Diagnostic>> {
+    parse_source_with_diagnostics(source).map_err(|items| {
+        items
+            .into_iter()
+            .map(|item| {
+                let span = hertz_diagnostics::SourceSpan::new(
+                    item.start_byte,
+                    item.end_byte,
+                    item.line,
+                    item.column,
+                    item.end_line,
+                    item.end_column,
+                );
+                let message = if item.code == SYNTAX_ERROR_CODE {
+                    format!("syntax error: {}", item.message)
+                } else {
+                    item.message
+                };
+                hertz_diagnostics::Diagnostic::error(item.code, message).at(source_name, span)
+            })
+            .collect()
+    })
+}
+
 /// Backwards-compatible parser API returning a formatted error string.
 ///
 /// New compiler consumers should use `parse_module_ast_with_diagnostics` and
