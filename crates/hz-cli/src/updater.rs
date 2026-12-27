@@ -210,9 +210,9 @@ fn sha256(path: &Path) -> Result<String, String> {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        return Ok(String::from_utf8_lossy(&output.stdout)
+        Ok(String::from_utf8_lossy(&output.stdout)
             .trim()
-            .to_ascii_lowercase());
+            .to_ascii_lowercase())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -271,7 +271,7 @@ fn extract_archive(archive: &Path, destination: &Path) -> Result<(), String> {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(target_os = "windows"))]
     {
