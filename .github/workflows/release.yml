@@ -64,6 +64,8 @@ jobs:
           & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
           & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz
           if ($LASTEXITCODE -ne 42) { throw "Windows native execution smoke test failed" }
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
       - name: Package Linux archive
         if: runner.os == 'Linux'
         run: |
@@ -71,6 +73,20 @@ jobs:
           cp target/${{ matrix.target }}/release/hertz dist/hertz
           tar -czf ${{ matrix.asset }}.tar.gz -C dist hertz
           sha256sum ${{ matrix.asset }}.tar.gz > ${{ matrix.asset }}.tar.gz.sha256
+          sha256sum -c ${{ matrix.asset }}.tar.gz.sha256
+          mkdir -p verify
+          tar -xzf ${{ matrix.asset }}.tar.gz -C verify
+          chmod +x verify/hertz
+          ./verify/hertz doctor
+          set +e
+          ./verify/hertz run examples/hello.hz
+          status=$?
+          set -e
+          test "$status" -eq 42
+          if ldd examples/hello.hertz-bin | grep -qi python; then
+            echo "Unexpected CPython dependency in packaged executable" >&2
+            exit 1
+          fi
       - name: Package Windows archive
         if: runner.os == 'Windows'
         shell: pwsh
@@ -79,6 +95,15 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/hertz.exe" "dist/hertz.exe"
           Compress-Archive -Path dist/hertz.exe -DestinationPath "${{ matrix.asset }}.zip" -Force
           (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower() + "  ${{ matrix.asset }}.zip" | Set-Content "${{ matrix.asset }}.zip.sha256"
+          $expected = (Get-Content "${{ matrix.asset }}.zip.sha256").Split(' ')[0]
+          $actual = (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Windows archive checksum mismatch" }
+          Expand-Archive -Path "${{ matrix.asset }}.zip" -DestinationPath verify -Force
+          & "./verify/hertz.exe" doctor
+          & "./verify/hertz.exe" run examples/hello.hz
+          if ($LASTEXITCODE -ne 42) { throw "Packaged Windows executable smoke test failed" }
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in packaged executable" }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

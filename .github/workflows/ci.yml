@@ -60,3 +60,5 @@ jobs:
           & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
           & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz
           if ($LASTEXITCODE -ne 42) { throw "Windows native execution smoke test failed" }
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
