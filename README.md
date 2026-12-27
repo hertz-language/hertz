@@ -15,7 +15,7 @@ Download the matching archive from the [GitHub Releases](https://github.com/hert
 
 For the currently published v0.0.2 archive, keep `hertz` (or `hertz.exe`) beside `python_frontend.py`; that historical release requires Python 3.14 and a C compiler for source compilation. The v0.0.3 development branch removes that frontend and is not published yet.
 
-**v0.0.3 development prerequisites:** Parsing, checking and Cranelift object generation do not require Python or a C compiler. Linux x86_64 executable linking currently requires GNU `ld` and glibc development startup objects (`binutils` and `libc6-dev` on Ubuntu). Windows executable linking is not implemented yet; do not treat the current development branch as a complete Windows compiler release.
+**v0.0.3 development prerequisites:** Parsing, checking and Cranelift object generation do not require Python or a C compiler. Linux x86_64 executable linking currently requires GNU `ld` and glibc development startup objects (`binutils` and `libc6-dev` on Ubuntu). Windows x86_64 executable linking uses the MSVC linker and Windows SDK import library (`link.exe` and `kernel32.lib`); install Visual Studio Build Tools with the Windows SDK. Hertz does not generate or compile C source.
 
 ## Build from source
 
@@ -48,7 +48,7 @@ The current development branch uses a Rust-native parser adapter configured for 
 - `hertz object file.hz` emits a Cranelift native object (`.o` on Linux, `.obj` on Windows) for the restricted typed integer/bool subset. It does not link an executable.
 - `hertz compile file.hz` emits `file.hertz-bin` through the Rust-native Cranelift + GNU ld path on Linux x86_64.
 - `hertz run file.hz` compiles and executes that native artifact; the Hertz process returns the program's exit code. The sample returns `42`, so check it with `echo $?` in a shell.
-- Windows native executable linking is not implemented yet.
+- Windows native executable linking uses the MSVC linker and Windows SDK; the hosted Windows CI/release matrix is configured to verify this path.
 - `hertz status` shows the compiler/runtime boundary.
 
 ## Compatibility boundaries
@@ -58,11 +58,11 @@ The current development branch uses a Rust-native parser adapter configured for 
 - Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
 - `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
 - `hertz parse`, `check`, `object`, `compile` and `run` use Rust-native frontend and backend stages on Linux x86_64. The supported executable subset is intentionally narrow; unsupported syntax receives diagnostics rather than falling back to Python or C.
-- Linux executable linking uses GNU `ld` and glibc startup objects; it does not invoke GCC/Clang or emit C. Windows linking is still pending.
+- Linux executable linking uses GNU `ld` and glibc startup objects; Windows uses `link.exe` and `kernel32.lib`. Neither path generates C source or invokes a C compiler for Hertz programs.
 - Generated executables do not embed, link, bundle, or invoke CPython.
 
 ## Runtime independence check
 
-Generated Linux executables are native system binaries linked against the host glibc. The Rust-native compiler path does not invoke or link CPython. Windows executable linking and clean-machine verification remain pending.
+Generated Linux executables are native system binaries linked against the host glibc. The Rust-native compiler path does not invoke or link CPython. Clean-machine installation verification remains pending.
 
 See `docs/` for the language direction, type system, compiler design, runtime design, migration model and conformance strategy. The long-term objective is an independent Hertz parser/runtime followed by HME and self-hosting.

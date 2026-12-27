@@ -47,15 +47,20 @@ fn check_source(path: &Path) -> Result<(), String> {
 }
 
 fn build_native(source_path: &Path) -> Result<PathBuf, String> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return Err("native executable linking is currently implemented only for Linux x86_64; Windows linking remains a v0.0.3 release blocker".into());
-    }
     let source_path = fs::canonicalize(source_path)
         .map_err(|error| format!("cannot resolve source path: {error}"))?;
     let source = fs::read_to_string(&source_path)
         .map_err(|error| format!("{}: cannot read source: {error}", source_path.display()))?;
-    let object_path = source_path.with_extension("hertz.o");
-    let executable_path = source_path.with_extension("hertz-bin");
+    let object_path = source_path.with_extension(if cfg!(windows) {
+        "hertz.obj"
+    } else {
+        "hertz.o"
+    });
+    let executable_path = source_path.with_extension(if cfg!(windows) {
+        "hertz-bin.exe"
+    } else {
+        "hertz-bin"
+    });
     hertz_codegen::compile_source_to_object(&source, &object_path)
         .map_err(|error| format!("native compilation failed: {error}"))?;
     let link_result = hertz_linker::link_object(&object_path, &executable_path)
@@ -73,7 +78,7 @@ fn link_object_file(object_path: &Path) -> Result<PathBuf, String> {
     }
     let object_path = fs::canonicalize(object_path)
         .map_err(|error| format!("cannot resolve object path: {error}"))?;
-    let executable_path = object_path.with_extension("");
+    let executable_path = object_path.with_extension(if cfg!(windows) { "exe" } else { "" });
     hertz_linker::link_object(&object_path, &executable_path)
         .map_err(|error| format!("native linking failed: {error}"))?;
     Ok(executable_path)
@@ -113,7 +118,9 @@ fn main() -> ExitCode {
                 "Semantic checker: Rust-native typed HIR subset (source lowering in progress)"
             );
             println!("Native backend: Cranelift object code for the restricted typed subset");
-            println!("Native linker: GNU ld + glibc CRT on Linux x86_64; Windows linker pending");
+            println!(
+                "Native linker: GNU ld + glibc CRT (Linux); MSVC link.exe + Windows SDK (Windows)"
+            );
             println!("Python frontend/C source generation: removed from the CLI execution path");
             ExitCode::SUCCESS
         }

@@ -33,22 +33,25 @@ fn run_source(source: &str, command: &str) -> (std::process::Output, PathBuf) {
     )
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 #[test]
 fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
     let source = "def add(left: int, right: int) -> int:\n    return left + right\n\ndef main() -> int:\n    answer: int = add(19, 23)\n    return answer\n";
     let dir = temp_dir();
     let path = dir.join("main.hz");
     fs::write(&path, source).unwrap();
-    let output = Command::new(hertz())
+    let mut command = Command::new(hertz());
+    command
         .arg("run")
         .arg(&path)
-        .env("PATH", "")
-        .env("HERTZ_LD", "/usr/bin/ld")
         .env_remove("HERTZ_PYTHON")
-        .env_remove("CC")
-        .output()
-        .unwrap();
+        .env_remove("CC");
+    #[cfg(target_os = "linux")]
+    command.env("PATH", "").env("HERTZ_LD", "/usr/bin/ld");
+    let output = command.output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(42),
@@ -231,29 +234,36 @@ fn rust_native_object_command_compiles_without_python_or_c_compiler() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 #[test]
-fn compile_command_emits_native_pie_without_python_or_c_compiler() {
+fn compile_command_emits_native_executable_without_python_or_c_compiler() {
     let dir = temp_dir();
     let path = dir.join("main.hz");
     fs::write(&path, "def main() -> int:\n    return 7\n").unwrap();
 
-    let output = Command::new(hertz())
+    let mut command = Command::new(hertz());
+    command
         .arg("compile")
         .arg(&path)
-        .env("PATH", "")
-        .env("HERTZ_LD", "/usr/bin/ld")
         .env_remove("HERTZ_PYTHON")
-        .env_remove("CC")
-        .output()
-        .unwrap();
+        .env_remove("CC");
+    #[cfg(target_os = "linux")]
+    command.env("PATH", "").env("HERTZ_LD", "/usr/bin/ld");
+    let output = command.output().unwrap();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let executable = dir.join("main.hertz-bin");
+    let executable = dir.join(if cfg!(windows) {
+        "main.hertz-bin.exe"
+    } else {
+        "main.hertz-bin"
+    });
     assert!(executable.is_file());
     let execution = Command::new(executable)
         .status()
@@ -262,7 +272,10 @@ fn compile_command_emits_native_pie_without_python_or_c_compiler() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 #[test]
 fn link_command_links_cranelift_object_without_python_or_c_compiler() {
     let dir = temp_dir();
@@ -283,23 +296,23 @@ fn link_command_links_cranelift_object_without_python_or_c_compiler() {
         String::from_utf8_lossy(&object_output.stderr)
     );
 
-    let object = dir.join("main.o");
-    let link_output = Command::new(hertz())
+    let object = dir.join(if cfg!(windows) { "main.obj" } else { "main.o" });
+    let mut link_command = Command::new(hertz());
+    link_command
         .arg("link")
         .arg(&object)
-        .env("PATH", "")
-        .env("HERTZ_LD", "/usr/bin/ld")
         .env_remove("HERTZ_PYTHON")
-        .env_remove("CC")
-        .output()
-        .unwrap();
+        .env_remove("CC");
+    #[cfg(target_os = "linux")]
+    link_command.env("PATH", "").env("HERTZ_LD", "/usr/bin/ld");
+    let link_output = link_command.output().unwrap();
     assert!(
         link_output.status.success(),
         "{}",
         String::from_utf8_lossy(&link_output.stderr)
     );
 
-    let executable = dir.join("main");
+    let executable = dir.join(if cfg!(windows) { "main.exe" } else { "main" });
     let execution = Command::new(executable)
         .status()
         .expect("run linked executable");

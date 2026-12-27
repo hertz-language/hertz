@@ -148,11 +148,66 @@ pub fn emit_object(module: &HertzModule, output: &Path) -> Result<(), CodegenErr
             .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
         object.clear_context(&mut context);
     }
+    #[cfg(target_os = "windows")]
+    if function_ids.contains_key("main") {
+        emit_windows_entrypoint(&mut object, &function_ids)?;
+    }
+
     let product = object.finish();
     let bytes = product
         .emit()
         .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
     std::fs::write(output, bytes)?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn emit_windows_entrypoint(
+    object: &mut ObjectModule,
+    functions: &BTreeMap<String, FuncId>,
+) -> Result<(), CodegenError> {
+    let main_id = *functions.get("main").ok_or_else(|| {
+        CodegenError::Unsupported("Windows executable requires main() -> int".into())
+    })?;
+    let mut exit_signature = object.make_signature();
+    exit_signature.params.push(AbiParam::new(types::I32));
+    let exit_id = object
+        .declare_function("ExitProcess", Linkage::Import, &exit_signature)
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
+
+    let entry_signature = object.make_signature();
+    let entry_id = object
+        .declare_function("mainCRTStartup", Linkage::Export, &entry_signature)
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
+    let mut context = object.make_context();
+    context.func.signature = entry_signature;
+    context.func.name = UserFuncName::user(0, entry_id.as_u32());
+    let mut builder_context = FunctionBuilderContext::new();
+    {
+        let mut builder = FunctionBuilder::new(&mut context.func, &mut builder_context);
+        let entry = builder.create_block();
+        builder.switch_to_block(entry);
+        builder.seal_block(entry);
+        let main_ref = object.declare_func_in_func(main_id, builder.func);
+        let main_call = builder.ins().call(main_ref, &[]);
+        let main_result = builder
+            .inst_results(main_call)
+            .first()
+            .copied()
+            .ok_or_else(|| {
+                CodegenError::Unsupported("main() -> int did not produce an exit value".into())
+            })?;
+        let exit_code = builder.ins().ireduce(types::I32, main_result);
+        let exit_ref = object.declare_func_in_func(exit_id, builder.func);
+        builder.ins().call(exit_ref, &[exit_code]);
+        builder.ins().return_(&[]);
+        builder.seal_all_blocks();
+        builder.finalize(object.target_config());
+    }
+    object
+        .define_function(entry_id, &mut context)
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
+    object.clear_context(&mut context);
     Ok(())
 }
 

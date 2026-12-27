@@ -1,10 +1,13 @@
 //! Platform linker integration for Hertz native object files.
 //!
-//! The first implementation supports Linux `x86_64` with GNU binutils and the
-//! glibc development startup objects. Other targets fail explicitly.
+//! Supports Linux `x86_64` with GNU binutils/glibc CRT and Windows `x86_64`
+//! with the MSVC linker plus the Windows SDK import library. Other targets fail explicitly.
 
 use std::path::{Path, PathBuf};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 use std::process::Command;
 
 #[derive(Debug)]
@@ -51,7 +54,14 @@ pub fn link_object(object: &Path, output: &Path) -> Result<(), LinkError> {
     {
         link_linux_x86_64(object, output)
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        link_windows_msvc(object, output)
+    }
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
     {
         let _ = (object, output);
         Err(LinkError::UnsupportedTarget {
@@ -124,14 +134,116 @@ fn link_linux_x86_64(object: &Path, output: &Path) -> Result<(), LinkError> {
     Ok(())
 }
 
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn find_kernel32_import_library() -> Result<PathBuf, LinkError> {
+    if let Some(path) = std::env::var_os("HERTZ_KERNEL32_LIB").map(PathBuf::from) {
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(LinkError::MissingSystemFile(path));
+    }
+
+    let sdk_root = std::env::var_os("WindowsSdkDir")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("ProgramFiles(x86)")
+                .map(|program_files| PathBuf::from(program_files).join("Windows Kits").join("10"))
+        })
+        .ok_or_else(|| {
+            LinkError::ToolUnavailable(
+                "Windows SDK not found; install the Windows 10/11 SDK or set HERTZ_KERNEL32_LIB"
+                    .into(),
+            )
+        })?;
+    let lib_root = sdk_root.join("Lib");
+
+    if let Some(version) = std::env::var_os("WindowsSDKVersion") {
+        let version = version
+            .to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_owned();
+        let candidate = lib_root
+            .join(version)
+            .join("um")
+            .join("x64")
+            .join("kernel32.lib");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+
+    let mut candidates = std::fs::read_dir(&lib_root)
+        .map_err(|error| {
+            LinkError::ToolUnavailable(format!(
+                "cannot inspect Windows SDK libraries at {}: {error}",
+                lib_root.display()
+            ))
+        })?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    candidates.sort();
+    for version in candidates.into_iter().rev() {
+        let candidate = version.join("um").join("x64").join("kernel32.lib");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(LinkError::ToolUnavailable(format!(
+        "kernel32.lib was not found under {}; install the Windows SDK or set HERTZ_KERNEL32_LIB",
+        lib_root.display()
+    )))
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn link_windows_msvc(object: &Path, output: &Path) -> Result<(), LinkError> {
+    if !object.is_file() {
+        return Err(LinkError::MissingSystemFile(object.to_path_buf()));
+    }
+    let linker = std::env::var_os("HERTZ_LINKER").unwrap_or_else(|| "link.exe".into());
+    let kernel32 = find_kernel32_import_library()?;
+    let result = Command::new(&linker)
+        .arg("/NOLOGO")
+        .arg("/SUBSYSTEM:CONSOLE")
+        .arg("/ENTRY:mainCRTStartup")
+        .arg("/NODEFAULTLIB")
+        .arg("/MACHINE:X64")
+        .arg("/DYNAMICBASE")
+        .arg("/NXCOMPAT")
+        .arg("/INCREMENTAL:NO")
+        .arg(format!("/OUT:{}", output.display()))
+        .arg(object)
+        .arg(kernel32)
+        .output()
+        .map_err(|error| {
+            LinkError::ToolUnavailable(format!("cannot start MSVC linker: {error}"))
+        })?;
+    if !result.status.success() {
+        let stdout = String::from_utf8_lossy(&result.stdout);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        return Err(LinkError::Failed(format!(
+            "MSVC linker failed: {}{}",
+            stdout.trim(),
+            stderr.trim()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::link_object;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     use std::os::unix::fs::PermissionsExt;
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
     use std::path::Path;
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     use std::process::Command;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -158,7 +270,25 @@ mod tests {
         assert_eq!(output.status.code(), Some(42));
     }
 
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    #[test]
+    fn links_and_runs_native_hertz_object_on_windows() {
+        let source = "def main() -> int:\n    return 42\n";
+        let directory = tempfile::tempdir().expect("tempdir");
+        let object = directory.path().join("main.obj");
+        let executable = directory.path().join("main.exe");
+        hertz_codegen::compile_source_to_object(source, &object).expect("Cranelift object");
+        link_object(&object, &executable).expect("MSVC native link");
+        let output = Command::new(&executable)
+            .output()
+            .expect("run native binary");
+        assert_eq!(output.status.code(), Some(42));
+    }
+
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
     #[test]
     fn unsupported_target_is_explicit() {
         let error = link_object(Path::new("unused.o"), Path::new("unused"))

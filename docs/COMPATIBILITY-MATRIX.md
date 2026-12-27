@@ -28,10 +28,10 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 | `hertz parse` | No | No | Integration test runs parser with empty PATH |
 | `hertz check` | No | No | Rust parser + limited typed semantic IR; tested with empty PATH |
 | `hertz object` | No | No | Rust parser + semantic IR + Cranelift object emission; tested with empty PATH and no `CC` |
-| `hertz compile` | No | No C compiler; Linux requires GNU ld + glibc development files | Rust parser + semantic IR + Cranelift object + GNU ld on Linux x86_64; Windows linker pending |
-| `hertz run` | No | No C compiler; Linux requires GNU ld + glibc development files | Rust-native compile + execute on Linux x86_64; Windows linker pending |
+| `hertz compile` | No | No C compiler; Linux requires GNU ld + glibc development files; Windows requires MSVC link.exe + Windows SDK | Rust parser + semantic IR + Cranelift object + platform linker; Linux locally verified, Windows hosted CI pending |
+| `hertz run` | No | No C compiler; Linux requires GNU ld + glibc development files; Windows requires MSVC link.exe + Windows SDK | Rust-native compile + execute; Linux locally verified, Windows hosted CI pending |
 | Cranelift object prototype / `hertz object` | No | No for object emission | Source-to-object end-to-end unit and CLI tests |
-| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified; Windows native linker and clean-machine installation pending |
+| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified; Windows hosted link/run and clean-machine installation pending |
 
 ## Python ecosystem package matrix
 
