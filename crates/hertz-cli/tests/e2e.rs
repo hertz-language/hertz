@@ -43,7 +43,16 @@ fn compiles_and_runs_python_syntax_to_native_executable() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("42"));
-    assert!(dir.join("main.hertz-bin").exists());
+    let artifact = if cfg!(windows) {
+        dir.join("main.hertz-bin.exe")
+    } else {
+        dir.join("main.hertz-bin")
+    };
+    assert!(
+        artifact.exists(),
+        "expected native artifact at {}",
+        artifact.display()
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
