@@ -390,3 +390,5 @@ These are sequencing priorities, not a replacement for the full checklist:
 - Cross-target cargo check passed for x86_64-pc-windows-msvc, x86_64-pc-windows-gnu and x86_64-unknown-linux-musl, including all workspace targets and features.
 - The Linux installer was tested against the published v0.0.4 release in an isolated temporary install directory; hz self-update --check correctly refused to downgrade the v0.0.5 development build to v0.0.4.
 - Windows hosted tests, PowerShell installer execution and Windows native link/run tests remain required before release publication.
+
+- Repository metadata checks (changelog/version/date validation, compatibility matrix targets and mandatory standard-library inventory) now run as Rust integration tests. Removed Python-based CI validators and Python setup from CI/release workflows.

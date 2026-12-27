@@ -31,13 +31,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Validate compatibility matrix and mandatory standard-library inventory
-        run: python3 scripts/validate_task_inventory.py
-      - name: Validate changelog and release tag mapping
-        run: python3 scripts/validate_changelog.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}
