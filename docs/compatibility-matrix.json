@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.0.3",
+  "release": "0.0.4",
   "status": "experimental-prototype",
   "source": {
     "canonical_extension": ".hz",
@@ -143,9 +143,9 @@
     {
       "feature": "float",
       "parsed": true,
-      "type_checked": "type-algebra-only",
-      "lowered": false,
-      "notes": "No native float lowering.",
+      "type_checked": true,
+      "lowered": true,
+      "notes": "IEEE-754 binary64 literal bit patterns are preserved in MIR; Cranelift native float emission is not implemented.",
       "native_execution": false,
       "runtime_services": false,
       "standard_library_supported": false
@@ -249,7 +249,7 @@
         "binutils",
         "glibc development startup objects"
       ],
-      "ci_status": "passed-release-run-52075641888"
+      "ci_status": "pending-v0.0.4-hosted-validation"
     },
     {
       "target": "x86_64-pc-windows-msvc",
@@ -259,14 +259,14 @@
         "Windows SDK",
         "kernel32.lib"
       ],
-      "ci_status": "passed-release-run-52075641888"
+      "ci_status": "pending-v0.0.4-hosted-validation"
     }
   ],
   "runtime": {
     "general_purpose_hertz_runtime": false,
     "native_process_entrypoint": "platform startup and exit APIs only",
     "standard_library": false,
-    "notes": "Native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.3."
+    "notes": "Native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.4."
   },
   "capability_vocabulary": {
     "parsed": "Source form is accepted by the pinned grammar/frontend.",

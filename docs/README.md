@@ -18,6 +18,22 @@ This documentation describes the proposed Hertz language and runtime. It is a re
 
 13. [Language compatibility and evolution policy](22-language-compatibility-and-evolution.md)
 14. [RFC process](rfcs/README.md)
+15. [Architecture Decision Record process](decisions/README.md)
+16. [Platform support and host contracts](25-platform-support.md)
+17. [Runtime and native-code security policy](26-runtime-security-policy.md)
+18. [Python source input and migration policy](27-python-input-and-migration-policy.md)
+19. [Contributor conformance test guide](28-contributor-conformance-tests.md)
+20. [Getting started](29-getting-started.md)
+21. [Troubleshooting](30-troubleshooting.md)
+22. [Branch policy](31-branch-policy.md)
+23. [Package manifest and versioning proposal](32-package-manifest-and-versioning.md)
+24. [Benchmark methodology](33-benchmark-methodology.md)
+25. [Self-hosting exit criteria](34-self-hosting-exit-criteria.md)
+26. [Module resolution policy](35-module-resolution-policy.md)
+27. [Optimization policy](36-optimization-policy.md)
+28. [Native extension author guide](37-native-extension-author-guide.md)
+29. [Package publishing guide](38-package-publishing-guide.md)
+30. [Ownership and runtime prototype](39-ownership-and-runtime-prototype.md)
 
 Repository policies: [Contributing](../CONTRIBUTING.md), [Code of Conduct](../CODE_OF_CONDUCT.md), [Security](../SECURITY.md).
 

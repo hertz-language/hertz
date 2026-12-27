@@ -1,4 +1,4 @@
-# Hertz v0.0.3 compatibility matrix
+# Hertz v0.0.4 compatibility matrix
 
 This document is the human-readable view of [`compatibility-matrix.json`](compatibility-matrix.json), which is the machine-readable source of truth. It separates grammar parsing, static checking, native lowering, runtime execution, standard-library availability, and Python package interoperability.
 
@@ -14,7 +14,8 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 | Supported scalar comparisons | Yes | Yes | Yes | Yes | No |
 | `if` / `else`, `while` | Yes | Yes | Yes | Yes | No |
 | `main() -> int` entrypoint | Yes | Yes | Yes | Yes | No |
-| `float`, `str`, `bytes` | Yes | Partial type algebra only | No | No | No |
+| `float` | Yes | Yes | Yes (MIR payload only) | No | No |
+| `str`, `bytes` | Yes | Partial type algebra only | No | No | No |
 | Collections, classes, imports, exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No | No |
 | I/O and standard library | No API contract | No | No | No | No |
 | Package manager, formatter, LSP, test runner | N/A | N/A | N/A | No | No |
@@ -34,7 +35,7 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 
 ## Runtime and package compatibility
 
-Hertz v0.0.3 does not claim compatibility with Python standard-library modules, third-party Python packages, or CPython native extensions. Package-level compatibility requires explicit versioned integration tests and ABI/runtime support. The package compatibility table is intentionally untested; see the JSON matrix for current details.
+Hertz v0.0.4 does not claim compatibility with Python standard-library modules, third-party Python packages, or CPython native extensions. Package-level compatibility requires explicit versioned integration tests and ABI/runtime support. The package compatibility table is intentionally untested; see the JSON matrix for current details.
 
 ## Semantic limitations
 
@@ -45,4 +46,4 @@ Hertz v0.0.3 does not claim compatibility with Python standard-library modules, 
 - The executable entrypoint is `main() -> int` with no parameters.
 - Unsupported constructs must produce a diagnostic; there is no Python, CPython, C, GCC or Clang fallback.
 
-See `18-v0.0.3-subset-semantics.md` for the exact subset contract and `19-v0.0.3-release-scope.md` for explicit exclusions.
+The v0.0.3 executable subset remains the native execution baseline. v0.0.4 adds compiler foundations and MIR representation; it does not widen the native executable subset. See `18-v0.0.3-subset-semantics.md` and `19-v0.0.3-release-scope.md` for the historical executable contract.

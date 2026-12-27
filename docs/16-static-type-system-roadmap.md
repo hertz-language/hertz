@@ -42,7 +42,7 @@
 
 ### M1 — Grammar conformance
 - Pin Python 3.14 grammar version and generate a syntax corpus from CPython's grammar tests.
-- `hertz parse` accepts valid corpus cases and rejects invalid cases with source locations.
+- `hz parse` accepts valid corpus cases and rejects invalid cases with source locations.
 - Report syntax coverage by grammar production, not by a hand-picked example count.
 
 ### M2 — Complete AST traversal

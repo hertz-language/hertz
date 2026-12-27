@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 hertz-semantic = { path = "../hertz-semantic" }
 hertz-types = { path = "../hertz-types" }
+hertz-mir = { path = "../hertz-mir" }
 cranelift-codegen = "0.139.1"
 cranelift-frontend = "0.139.1"
 cranelift-module = "0.139.1"

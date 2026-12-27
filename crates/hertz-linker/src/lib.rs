@@ -337,6 +337,16 @@ mod tests {
     ))]
     use std::process::Command;
 
+    #[test]
+    fn rejects_missing_object_file_before_invoking_platform_linker() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let object = directory.path().join("missing.o");
+        let output = directory.path().join("program");
+        let error = link_object(&object, &output).expect_err("missing object must be rejected");
+        assert!(error.to_string().contains("missing.o"));
+        assert!(!output.exists());
+    }
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn reports_linux_linker_environment() {

@@ -1,79 +1,64 @@
-# Installing Hertz v0.0.3
+# Installing the Hertz development CLI
 
-Hertz v0.0.3 is an experimental native compiler prototype. Download the archive matching the host architecture from the GitHub Releases page. The compiler archive contains the CLI executable only; it does not bundle a compiler toolchain or a general-purpose Hertz runtime.
+The v0.0.4 release executable is named `hz` (`hz.exe` on Windows). The historical v0.0.3 release used the older `hertz` executable name.
 
-## Linux x86_64 (Ubuntu)
+## Build from source
+
+Install rustup, then clone the compiler repository. The repository pins Rust 1.100.1 in `rust-toolchain.toml`; rustup selects this toolchain automatically and installs the requested `rustfmt` and `clippy` components. The workspace declares Rust 1.98 as its minimum supported version, while CI and development verification use the pinned 1.100.1 toolchain:
+
+~~~bash
+git clone https://github.com/hertz-language/hertz.git
+cd hertz
+cargo build --workspace --release
+~~~
+
+The compiler executable is target/release/hz on Linux/macOS and target/release/hz.exe on Windows.
+
+## Linux x86_64
 
 Install the native linker and glibc startup objects:
 
-```bash
+~~~bash
 sudo apt update
 sudo apt install -y binutils libc6-dev
-```
+~~~
 
-Download `hertz-linux-x86_64.tar.gz`, then:
+Verify the selected toolchain and compiler prerequisites:
 
-```bash
-mkdir -p "$HOME/.local/opt/hertz"
-tar -xzf hertz-linux-x86_64.tar.gz -C "$HOME/.local/opt/hertz"
-chmod +x "$HOME/.local/opt/hertz/hertz"
-mkdir -p "$HOME/.local/bin"
-ln -sf "$HOME/.local/opt/hertz/hertz" "$HOME/.local/bin/hertz"
-```
+~~~bash
+rustc --version
+cargo --version
+rustfmt --version
+clippy-driver --version
+~~~
 
-Ensure `$HOME/.local/bin` is on `PATH`, then verify:
-
-```bash
-hertz version
-hertz doctor
-```
-
-Create a source file (the archive does not include project examples):
-
-```bash
-cat > main.hz <<'HERTZ'
-def add(left: int, right: int) -> int:
-    return left + right
+Expected Rust compiler version: `rustc 1.100.1`.
 
 
-def main() -> int:
-    answer: int = add(19, 23)
-    return answer
-HERTZ
-```
+~~~bash
+./target/release/hz version
+./target/release/hz doctor
+~~~
 
-Compile and run:
-
-```bash
-hertz parse main.hz
-hertz check main.hz
-hertz compile main.hz
-hertz run main.hz
-status=$?
-echo "Hertz program exit code: $status"
-test "$status" -eq 42
-```
-
-`hertz doctor` checks GNU `ld`, glibc startup objects and the dynamic loader. Hertz does not require Python, Rust, GCC or Clang for this compilation path.
+The Linux linker path uses GNU ld and glibc development startup objects. The compiler does not require Python, GCC or Clang for Hertz compilation.
 
 ## Windows x86_64
 
-Install Visual Studio Build Tools with the C++ build tools and Windows 10/11 SDK components. Hertz invokes the MSVC linker and uses the SDK's `kernel32.lib`; it does not invoke `cl.exe` to compile Hertz source.
+Install Visual Studio Build Tools with the C++ build tools and Windows 10/11 SDK components. The compiler invokes the MSVC linker and uses the SDK kernel32.lib; it does not invoke cl.exe to compile Hertz source.
 
-1. Download and extract `hertz-windows-x86_64.zip`.
-2. Put the extracted `hertz.exe` directory on `PATH`.
-3. Open a Developer PowerShell for Visual Studio (or another shell where `link.exe` and the Windows SDK are available).
-4. Verify the toolchain:
+Build from a Developer PowerShell:
 
-```powershell
-hertz version
-hertz doctor
-```
+~~~powershell
+cargo build --workspace --release
+.\target\release\hz.exe version
+.\target\release\hz.exe doctor
+~~~
 
-Create `main.hz`:
+## Parse, check, compile and run
 
-```powershell
-$source = @'
+Create main.hz:
+
+~~~python
 def add(left: int, right: int) -> int:
     return left + right
 
@@ -81,23 +66,19 @@ def add(left: int, right: int) -> int:
 def main() -> int:
     answer: int = add(19, 23)
     return answer
-'@
-[System.IO.File]::WriteAllText("main.hz", $source, [System.Text.UTF8Encoding]::new($false))
-```
+~~~
 
-Compile and run:
+Run:
 
-```powershell
-hertz parse main.hz
-hertz check main.hz
-hertz compile main.hz
-$PSNativeCommandUseErrorActionPreference = $false
-hertz run main.hz
-$programExitCode = $LASTEXITCODE
-Write-Host "Hertz program exit code: $programExitCode"
-if ($programExitCode -ne 42) { throw "Unexpected Hertz program exit code" }
-```
+~~~bash
+hz parse main.hz
+hz check main.hz
+hz compile main.hz
+hz run main.hz
+~~~
 
-## Current language boundary
+The example returns process exit code 42. The current compiler supports only a restricted statically checked subset; consult the compatibility matrix and subset semantics before relying on a construct.
 
-The compiler only executes the subset documented in `18-v0.0.3-subset-semantics.md` and `compatibility-matrix.json`. Python grammar parsing does not mean Python programs or packages run unchanged. Imports, I/O, strings, collections, classes, exceptions, async, and a standard library are not part of this release.
+## Spectrum package commands
+
+The package commands hz init/search/info/add/remove/install/list/update/build/publish are planned and are not available in the current CLI. See docs/15-cli-command-reference.md for their intended responsibilities.

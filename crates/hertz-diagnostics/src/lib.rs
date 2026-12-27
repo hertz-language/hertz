@@ -1,11 +1,12 @@
 //! Shared, source-aware diagnostics for all Hertz compiler stages.
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Severity {
     Error,
     Warning,
     Note,
+    Help,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -91,6 +92,80 @@ impl Diagnostic {
         self.suggestions.push(suggestion.into());
         self
     }
+    /// Render this diagnostic with a source excerpt and a tab-aware caret.
+    /// Columns in `SourceSpan` are Unicode-scalar based and one-indexed.
+    #[must_use]
+    pub fn render_with_source(&self, source_text: &str) -> String {
+        let mut rendered = self.to_string();
+        let Some(span) = self.span else {
+            return rendered;
+        };
+        let Some(source_line) = source_text.lines().nth(span.line.saturating_sub(1)) else {
+            return rendered;
+        };
+        let expanded = expand_tabs(source_line, 4);
+        let prefix = source_line
+            .chars()
+            .take(span.column.saturating_sub(1))
+            .collect::<String>();
+        let caret_column = expand_tabs(&prefix, 4).chars().count();
+        let width = if span.end_line == span.line {
+            span.end_column.saturating_sub(span.column).max(1)
+        } else {
+            source_line
+                .chars()
+                .count()
+                .saturating_sub(span.column.saturating_sub(1))
+                .max(1)
+        };
+        let _ = write!(
+            rendered,
+            "\n  |\n{:>3} | {}\n  | {}{}",
+            span.line,
+            expanded,
+            " ".repeat(caret_column),
+            "^".repeat(width)
+        );
+        for label in &self.labels {
+            let _ = write!(
+                rendered,
+                "\n  = {}:{}:{}: {}",
+                label.span.line, label.span.column, label.span.end_column, label.message
+            );
+        }
+        rendered
+    }
+
+    /// Serialize the diagnostic as stable machine-readable JSON.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        let source = self
+            .source
+            .as_deref()
+            .map_or("null".to_owned(), json_string);
+        let span = self.span.map_or("null".to_owned(), |value| format!(
+            "{{\"start_byte\":{},\"end_byte\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{}}}",
+            value.start_byte, value.end_byte, value.line, value.column, value.end_line, value.end_column
+        ));
+        let labels = self.labels.iter().map(|label| format!(
+            "{{\"span\":{{\"start_byte\":{},\"end_byte\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{}}},\"message\":{}}}",
+            label.span.start_byte, label.span.end_byte, label.span.line, label.span.column,
+            label.span.end_line, label.span.end_column, json_string(&label.message)
+        )).collect::<Vec<_>>().join(",");
+        let notes = json_string_array(&self.notes);
+        let suggestions = json_string_array(&self.suggestions);
+        format!(
+            "{{\"code\":{},\"severity\":{},\"message\":{},\"source\":{},\"span\":{},\"labels\":[{}],\"notes\":[{}],\"suggestions\":[{}]}}",
+            json_string(self.code),
+            json_string(&format!("{:?}", self.severity).to_lowercase()),
+            json_string(&self.message),
+            source,
+            span,
+            labels,
+            notes,
+            suggestions
+        )
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -114,6 +189,49 @@ impl fmt::Display for Diagnostic {
     }
 }
 
+fn expand_tabs(value: &str, tab_width: usize) -> String {
+    let mut output = String::new();
+    let mut column = 0;
+    for character in value.chars() {
+        if character == '\t' {
+            let spaces = tab_width - (column % tab_width);
+            output.push_str(&" ".repeat(spaces));
+            column += spaces;
+        } else {
+            output.push(character);
+            column += 1;
+        }
+    }
+    output
+}
+
+fn json_string(value: &str) -> String {
+    let mut output = String::from("\"");
+    for character in value.chars() {
+        match character {
+            '\"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            character if character <= '\u{001f}' => {
+                let _ = write!(output, "\\u{:04x}", u32::from(character));
+            }
+            character => output.push(character),
+        }
+    }
+    output.push('\"');
+    output
+}
+
+fn json_string_array(values: &[String]) -> String {
+    values
+        .iter()
+        .map(|value| json_string(value))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DiagnosticSet {
     diagnostics: Vec<Diagnostic>,
@@ -124,7 +242,9 @@ impl DiagnosticSet {
         Self::default()
     }
     pub fn push(&mut self, diagnostic: Diagnostic) {
-        self.diagnostics.push(diagnostic);
+        if !self.diagnostics.contains(&diagnostic) {
+            self.diagnostics.push(diagnostic);
+        }
     }
     #[must_use]
     pub fn as_slice(&self) -> &[Diagnostic] {
@@ -149,6 +269,55 @@ impl DiagnosticSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn renders_unicode_and_tab_aware_source_carets() {
+        let source = "\tπ = missing\n";
+        let diagnostic = Diagnostic::error("HRT2001", "unknown name")
+            .at("sample.hz", SourceSpan::new(5, 12, 1, 6, 1, 13));
+        let rendered = diagnostic.render_with_source(source);
+        assert!(rendered.contains("1 |     π = missing"));
+        assert!(rendered.contains("        ^^^^^^^"));
+    }
+
+    #[test]
+    fn emits_valid_json_with_escaped_control_characters() {
+        let diagnostic = Diagnostic::error("HRT2001", "unknown \"name\"\n")
+            .at("sample\t.hz", SourceSpan::new(0, 1, 1, 1, 1, 2))
+            .note("line\nbreak")
+            .suggestion("use \\name");
+        let json = diagnostic.to_json();
+        assert!(json.starts_with("{\"code\":\"HRT2001\""));
+        assert!(json.contains("\"message\":\"unknown \\\"name\\\"\\n\""));
+        assert!(json.contains("\"source\":\"sample\\t.hz\""));
+        assert!(json.contains("\"notes\":[\"line\\nbreak\"]"));
+        assert!(json.ends_with("\"suggestions\":[\"use \\\\name\"]}"));
+    }
+
+    #[test]
+    fn diagnostic_set_suppresses_exact_duplicates() {
+        let diagnostic = Diagnostic::error("HRT2001", "unknown name");
+        let mut diagnostics = DiagnosticSet::new();
+        diagnostics.push(diagnostic.clone());
+        diagnostics.push(diagnostic);
+        assert_eq!(diagnostics.as_slice().len(), 1);
+        assert!(diagnostics.has_errors());
+    }
+
+    #[test]
+    fn help_is_a_supported_diagnostic_severity() {
+        let diagnostic = Diagnostic {
+            code: "HRT9001",
+            severity: Severity::Help,
+            message: "try this form".into(),
+            source: None,
+            span: None,
+            labels: Vec::new(),
+            notes: Vec::new(),
+            suggestions: Vec::new(),
+        };
+        assert!(diagnostic.to_json().contains("\"severity\":\"help\""));
+    }
+
     #[test]
     fn formats_a_source_aware_diagnostic() {
         let diagnostic = Diagnostic::error("HRT2001", "unknown name 'x'")

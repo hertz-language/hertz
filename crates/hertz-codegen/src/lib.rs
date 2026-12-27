@@ -1,23 +1,24 @@
-//! Experimental Cranelift object-code backend for the Hertz typed IR.
+//! Cranelift native object backend for verified Hertz MIR.
 //!
-//! This backend deliberately supports only the verified integer/bool scalar
-//! expression subset for now. Unsupported IR is rejected; it is never silently
-//! routed through C source generation.
+//! All native code generation enters through the typed MIR verifier. The
+//! backend rejects unsupported MIR instructions; it never routes through C,
+//! `CPython` or another interpreter as a fallback.
 
 use std::{collections::BTreeMap, path::Path};
 
 use cranelift_codegen::{
-    ir::{AbiParam, InstBuilder, UserFuncName, condcodes::IntCC, types},
+    ir::{AbiParam, InstBuilder, TrapCode, UserFuncName, condcodes::IntCC, types},
     settings,
     settings::Configurable,
 };
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
-use hertz_semantic::{
-    BinaryOperator, Comparison, Expression, Function, Module as HertzModule, Statement,
-    UnaryOperator, check_module, lower_source,
+use hertz_mir::{
+    BlockId, Function as MirFunction, Instruction, LiteralValue, LocalId, Module as MirModule,
+    Terminator, lower_module, verify_module,
 };
+use hertz_semantic::{Module as HertzModule, check_module, lower_source};
 use hertz_types::Type;
 
 #[derive(Debug)]
@@ -27,17 +28,20 @@ pub enum CodegenError {
     Semantic(String),
     Io(std::io::Error),
 }
+
 impl std::fmt::Display for CodegenError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Backend(message) | Self::Unsupported(message) | Self::Semantic(message) => {
-                f.write_str(message)
+                formatter.write_str(message)
             }
-            Self::Io(error) => write!(f, "{error}"),
+            Self::Io(error) => write!(formatter, "{error}"),
         }
     }
 }
+
 impl std::error::Error for CodegenError {}
+
 impl From<std::io::Error> for CodegenError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
@@ -57,15 +61,13 @@ fn clif_type(ty: &Type) -> Result<cranelift_codegen::ir::Type, CodegenError> {
     }
 }
 
-fn signature(
-    module: &ObjectModule,
-    function: &Function,
+fn mir_signature(
+    object: &ObjectModule,
+    function: &MirFunction,
 ) -> Result<cranelift_codegen::ir::Signature, CodegenError> {
-    let mut signature = module.make_signature();
+    let mut signature = object.make_signature();
     for parameter in &function.parameters {
-        signature
-            .params
-            .push(AbiParam::new(clif_type(&parameter.ty)?));
+        signature.params.push(AbiParam::new(clif_type(parameter)?));
     }
     if function.returns != Type::None {
         signature
@@ -75,79 +77,228 @@ fn signature(
     Ok(signature)
 }
 
-/// Generate a native object file from a type-checked Hertz IR module.
+fn format_semantic_errors(
+    diagnostics: impl IntoIterator<Item = hertz_semantic::Diagnostic>,
+) -> String {
+    diagnostics
+        .into_iter()
+        .map(|diagnostic| format!("{}: {}", diagnostic.function, diagnostic.message))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn checked_mir(module: &HertzModule) -> Result<MirModule, CodegenError> {
+    let checked = check_module(module)
+        .map_err(|diagnostics| CodegenError::Semantic(format_semantic_errors(diagnostics)))?;
+    let mir = lower_module(module, &checked).map_err(|diagnostics| {
+        CodegenError::Semantic(
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| format!("{diagnostic:?}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    })?;
+    verify_module(&mir).map_err(|diagnostics| {
+        CodegenError::Semantic(
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| format!("{diagnostic:?}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    })?;
+    Ok(mir)
+}
+
+/// Generate a native object file from a semantic Hertz module.
+///
+/// Semantic analysis, semantic-IR-to-MIR lowering and MIR verification are
+/// mandatory gates before Cranelift is invoked.
 ///
 /// # Errors
-/// Returns an error if the host ISA is unavailable, the IR uses an unsupported
-/// construct/type, object generation fails, or the output cannot be written.
+/// Returns an error if semantic checking, MIR lowering/verification, native
+/// code generation, object emission or filesystem output fails.
 pub fn emit_object(module: &HertzModule, output: &Path) -> Result<(), CodegenError> {
+    let mir = checked_mir(module)?;
+    emit_mir_object(&mir, output)
+}
+
+/// Parse, lower, type-check, verify and emit a native object from Hertz source.
+///
+/// # Errors
+/// Returns syntax, semantic, MIR, backend or filesystem diagnostics.
+pub fn compile_source_to_object(source: &str, output: &Path) -> Result<(), CodegenError> {
+    let module = lower_source(source)
+        .map_err(|diagnostics| CodegenError::Semantic(format_semantic_errors(diagnostics)))?;
+    let entry = module
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .ok_or_else(|| {
+            CodegenError::Semantic("executable source must define main() -> int".into())
+        })?;
+    if !entry.parameters.is_empty() || entry.returns != Type::Int {
+        return Err(CodegenError::Semantic(
+            "native executable entrypoint must have signature main() -> int".into(),
+        ));
+    }
+    let mir = checked_mir(&module)?;
+    emit_mir_object(&mir, output)
+}
+
+#[allow(clippy::too_many_lines)]
+fn emit_mir_object(mir: &MirModule, output: &Path) -> Result<(), CodegenError> {
+    verify_module(mir).map_err(|diagnostics| {
+        CodegenError::Semantic(
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| format!("{diagnostic:?}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    })?;
+
     let mut flag_builder = settings::builder();
     flag_builder
         .set("is_pic", "true")
-        .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
     let isa_builder =
         cranelift_native::builder().map_err(|error| CodegenError::Backend(error.to_owned()))?;
     let isa = isa_builder
         .finish(settings::Flags::new(flag_builder))
-        .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
-    let object_builder = ObjectBuilder::new(isa, "hertz-module", default_libcall_names())
-        .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
+    let object_builder = ObjectBuilder::new(isa, "hz-module", default_libcall_names())
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
     let mut object = ObjectModule::new(object_builder);
 
     let mut function_ids = BTreeMap::<String, FuncId>::new();
-    for function in &module.functions {
-        let sig = signature(&object, function)?;
+    for function in &mir.functions {
+        let signature = mir_signature(&object, function)?;
         let id = object
-            .declare_function(&function.name, Linkage::Export, &sig)
-            .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
+            .declare_function(&function.name, Linkage::Export, &signature)
+            .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
         function_ids.insert(function.name.clone(), id);
     }
 
     let mut context = object.make_context();
     let mut builder_context = FunctionBuilderContext::new();
-    for function in &module.functions {
-        let id = function_ids[&function.name];
-        context.func.signature = signature(&object, function)?;
-        context.func.name = UserFuncName::user(0, id.as_u32());
+    for function in &mir.functions {
+        let function_id = function_ids[&function.name];
+        context.func.signature = mir_signature(&object, function)?;
+        context.func.name = UserFuncName::user(0, function_id.as_u32());
+
         {
             let mut builder = FunctionBuilder::new(&mut context.func, &mut builder_context);
-            let entry = builder.create_block();
+            let mut block_ids = BTreeMap::<BlockId, cranelift_codegen::ir::Block>::new();
+            for block in &function.blocks {
+                block_ids.insert(block.id, builder.create_block());
+            }
+            let entry = *block_ids.get(&function.entry).ok_or_else(|| {
+                CodegenError::Unsupported(format!(
+                    "function '{}' has no Cranelift entry block",
+                    function.name
+                ))
+            })?;
             builder.append_block_params_for_function_params(entry);
             builder.switch_to_block(entry);
-            builder.seal_block(entry);
-            let mut variables = BTreeMap::new();
-            for (index, parameter) in function.parameters.iter().enumerate() {
-                let ty = clif_type(&parameter.ty)?;
-                let variable = builder.declare_var(ty);
-                let value = builder.block_params(entry)[index];
-                builder.def_var(variable, value);
-                variables.insert(parameter.name.clone(), variable);
+            let entry_parameters = builder.block_params(entry).to_vec();
+
+            let mut variables = BTreeMap::<LocalId, Variable>::new();
+            for local in &function.locals {
+                let variable = builder.declare_var(clif_type(&local.ty)?);
+                variables.insert(local.id, variable);
             }
-            let returned = emit_statements(
-                &function.body,
-                &mut builder,
-                &mut variables,
-                &function_ids,
-                &mut object,
-            )?;
-            if !returned {
-                if function.returns == Type::None {
-                    builder.ins().return_(&[]);
-                } else {
-                    return Err(CodegenError::Unsupported(format!(
-                        "function '{}' can reach its end without returning",
-                        function.name
-                    )));
+            for local in &function.locals {
+                if let Some(parameter_index) = local.parameter_index {
+                    let parameter = entry_parameters
+                        .get(parameter_index as usize)
+                        .copied()
+                        .ok_or_else(|| {
+                            CodegenError::Unsupported(format!(
+                                "function '{}': parameter local '{}' has invalid index",
+                                function.name, local.name
+                            ))
+                        })?;
+                    builder.def_var(variables[&local.id], parameter);
+                }
+            }
+
+            let mut values = BTreeMap::<u32, (cranelift_codegen::ir::Value, Type)>::new();
+            for block in &function.blocks {
+                builder.switch_to_block(block_ids[&block.id]);
+                for instruction in &block.instructions {
+                    emit_mir_instruction(
+                        instruction,
+                        &mut builder,
+                        &variables,
+                        &mut values,
+                        &function_ids,
+                        &mut object,
+                        &function.name,
+                    )?;
+                }
+                match &block.terminator {
+                    Terminator::Return(Some(value)) => {
+                        let value = lookup_value(&values, *value, &function.name)?;
+                        builder.ins().return_(&[value.0]);
+                    }
+                    Terminator::Return(None) => {
+                        builder.ins().return_(&[]);
+                    }
+                    Terminator::Jump(target) => {
+                        let target = block_ids.get(target).copied().ok_or_else(|| {
+                            CodegenError::Unsupported(format!(
+                                "function '{}': missing MIR jump target {}",
+                                function.name, target.0
+                            ))
+                        })?;
+                        builder.ins().jump(target, &[]);
+                    }
+                    Terminator::Branch {
+                        condition,
+                        then_block,
+                        else_block,
+                    } => {
+                        let condition = lookup_value(&values, *condition, &function.name)?;
+                        if condition.1 != Type::Bool {
+                            return Err(CodegenError::Unsupported(format!(
+                                "function '{}': MIR branch condition is not bool",
+                                function.name
+                            )));
+                        }
+                        let condition = builder.ins().icmp_imm_s(IntCC::NotEqual, condition.0, 0);
+                        let then_block = block_ids.get(then_block).copied().ok_or_else(|| {
+                            CodegenError::Unsupported(format!(
+                                "function '{}': missing then target",
+                                function.name
+                            ))
+                        })?;
+                        let else_block = block_ids.get(else_block).copied().ok_or_else(|| {
+                            CodegenError::Unsupported(format!(
+                                "function '{}': missing else target",
+                                function.name
+                            ))
+                        })?;
+                        builder
+                            .ins()
+                            .brif(condition, then_block, &[], else_block, &[]);
+                    }
+                    Terminator::Unreachable => {
+                        builder.ins().trap(TrapCode::unwrap_user(1));
+                    }
                 }
             }
             builder.seal_all_blocks();
             builder.finalize(object.target_config());
         }
+
         object
-            .define_function(id, &mut context)
-            .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
+            .define_function(function_id, &mut context)
+            .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
         object.clear_context(&mut context);
     }
+
     #[cfg(target_os = "windows")]
     if function_ids.contains_key("main") {
         emit_windows_entrypoint(&mut object, &function_ids)?;
@@ -156,9 +307,207 @@ pub fn emit_object(module: &HertzModule, output: &Path) -> Result<(), CodegenErr
     let product = object.finish();
     let bytes = product
         .emit()
-        .map_err(|e| CodegenError::Backend(format!("{e:?}")))?;
+        .map_err(|error| CodegenError::Backend(format!("{error:?}")))?;
     std::fs::write(output, bytes)?;
     Ok(())
+}
+
+fn define_value(
+    values: &mut BTreeMap<u32, (cranelift_codegen::ir::Value, Type)>,
+    id: u32,
+    value: cranelift_codegen::ir::Value,
+    ty: Type,
+    function_name: &str,
+) -> Result<(), CodegenError> {
+    if values.insert(id, (value, ty)).is_some() {
+        Err(CodegenError::Unsupported(format!(
+            "function '{function_name}': duplicate MIR value %{id}"
+        )))
+    } else {
+        Ok(())
+    }
+}
+
+fn lookup_value(
+    values: &BTreeMap<u32, (cranelift_codegen::ir::Value, Type)>,
+    id: u32,
+    function: &str,
+) -> Result<(cranelift_codegen::ir::Value, Type), CodegenError> {
+    values.get(&id).cloned().ok_or_else(|| {
+        CodegenError::Unsupported(format!(
+            "function '{function}': MIR value %{id} is unavailable to Cranelift"
+        ))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
+fn emit_mir_instruction(
+    instruction: &Instruction,
+    builder: &mut FunctionBuilder<'_>,
+    variables: &BTreeMap<LocalId, Variable>,
+    values: &mut BTreeMap<u32, (cranelift_codegen::ir::Value, Type)>,
+    functions: &BTreeMap<String, FuncId>,
+    object: &mut ObjectModule,
+    function_name: &str,
+) -> Result<(), CodegenError> {
+    match instruction {
+        Instruction::Constant { .. } => Err(CodegenError::Unsupported(
+            "uninitialized MIR Constant instruction cannot be emitted".into(),
+        )),
+        Instruction::Literal { result, value, ty } => {
+            let value = match value {
+                LiteralValue::None => builder.ins().iconst(types::I8, 0),
+                LiteralValue::Bool(value) => builder.ins().iconst(types::I8, i64::from(*value)),
+                LiteralValue::Int(value) => builder.ins().iconst(types::I64, *value),
+                LiteralValue::Float(_) => {
+                    return Err(CodegenError::Unsupported("does not yet lower float".into()));
+                }
+                LiteralValue::Str(_) => {
+                    return Err(CodegenError::Unsupported(
+                        "string literal code generation is not implemented".into(),
+                    ));
+                }
+            };
+            define_value(values, *result, value, ty.clone(), function_name)
+        }
+        Instruction::LoadLocal { result, local, ty } => {
+            let variable = variables.get(local).copied().ok_or_else(|| {
+                CodegenError::Unsupported(format!(
+                    "function '{function_name}': unknown MIR local {}",
+                    local.0
+                ))
+            })?;
+            let value = builder.use_var(variable);
+            define_value(values, *result, value, ty.clone(), function_name)
+        }
+        Instruction::StoreLocal { local, value } => {
+            let variable = variables.get(local).copied().ok_or_else(|| {
+                CodegenError::Unsupported(format!(
+                    "function '{function_name}': unknown MIR local {}",
+                    local.0
+                ))
+            })?;
+            let value = lookup_value(values, *value, function_name)?;
+            builder.def_var(variable, value.0);
+            Ok(())
+        }
+        Instruction::Binary {
+            result,
+            op,
+            ty,
+            left,
+            right,
+        } => {
+            let left = lookup_value(values, *left, function_name)?;
+            let right = lookup_value(values, *right, function_name)?;
+            if !matches!(
+                op,
+                hertz_semantic::BinaryOperator::Add
+                    | hertz_semantic::BinaryOperator::Subtract
+                    | hertz_semantic::BinaryOperator::Multiply
+            ) {
+                return Err(CodegenError::Unsupported(format!(
+                    "binary operator {op:?} is not lowered to Cranelift yet"
+                )));
+            }
+            if left.1 != Type::Int || right.1 != Type::Int || *ty != Type::Int {
+                return Err(CodegenError::Unsupported(format!(
+                    "Cranelift binary operation {op:?} currently requires int operands"
+                )));
+            }
+            let value = match op {
+                hertz_semantic::BinaryOperator::Add => builder.ins().iadd(left.0, right.0),
+                hertz_semantic::BinaryOperator::Subtract => builder.ins().isub(left.0, right.0),
+                hertz_semantic::BinaryOperator::Multiply => builder.ins().imul(left.0, right.0),
+                _ => unreachable!("operator was validated above"),
+            };
+            define_value(values, *result, value, ty.clone(), function_name)
+        }
+        Instruction::Unary {
+            result,
+            op,
+            ty,
+            value,
+        } => {
+            let operand = lookup_value(values, *value, function_name)?;
+            let value = match op {
+                hertz_semantic::UnaryOperator::Positive => operand.0,
+                hertz_semantic::UnaryOperator::Negative if operand.1 == Type::Int => {
+                    builder.ins().ineg(operand.0)
+                }
+                hertz_semantic::UnaryOperator::Not if operand.1 == Type::Bool => {
+                    let condition = builder.ins().icmp_imm_s(IntCC::Equal, operand.0, 0);
+                    let yes = builder.ins().iconst(types::I8, 1);
+                    let no = builder.ins().iconst(types::I8, 0);
+                    builder.ins().select(condition, yes, no)
+                }
+                _ => {
+                    return Err(CodegenError::Unsupported(format!(
+                        "unary operator {op:?} is not yet lowered for {}",
+                        operand.1
+                    )));
+                }
+            };
+            define_value(values, *result, value, ty.clone(), function_name)
+        }
+        Instruction::Compare {
+            result,
+            op,
+            left,
+            right,
+        } => {
+            let left = lookup_value(values, *left, function_name)?;
+            let right = lookup_value(values, *right, function_name)?;
+            if left.1 != right.1 || !matches!(left.1, Type::Int | Type::Bool) {
+                return Err(CodegenError::Unsupported(format!(
+                    "comparison code generation does not support {} and {}",
+                    left.1, right.1
+                )));
+            }
+            let condition_code = match op {
+                hertz_semantic::Comparison::Equal => IntCC::Equal,
+                hertz_semantic::Comparison::NotEqual => IntCC::NotEqual,
+                hertz_semantic::Comparison::Less => IntCC::SignedLessThan,
+                hertz_semantic::Comparison::LessEqual => IntCC::SignedLessThanOrEqual,
+                hertz_semantic::Comparison::Greater => IntCC::SignedGreaterThan,
+                hertz_semantic::Comparison::GreaterEqual => IntCC::SignedGreaterThanOrEqual,
+            };
+            let condition = builder.ins().icmp(condition_code, left.0, right.0);
+            let yes = builder.ins().iconst(types::I8, 1);
+            let no = builder.ins().iconst(types::I8, 0);
+            let value = builder.ins().select(condition, yes, no);
+            define_value(values, *result, value, Type::Bool, function_name)
+        }
+        Instruction::Call {
+            result,
+            function,
+            arguments,
+            returns,
+        } => {
+            let function_id = functions.get(function).copied().ok_or_else(|| {
+                CodegenError::Unsupported(format!(
+                    "call to builtin or unknown function '{function}' is not yet lowered"
+                ))
+            })?;
+            let arguments = arguments
+                .iter()
+                .map(|id| lookup_value(values, *id, function_name).map(|value| value.0))
+                .collect::<Result<Vec<_>, _>>()?;
+            let function_ref = object.declare_func_in_func(function_id, builder.func);
+            let call = builder.ins().call(function_ref, &arguments);
+            if let Some(result) = result {
+                let value = builder.inst_results(call).first().copied().ok_or_else(|| {
+                    CodegenError::Unsupported(format!(
+                        "call to '{function}' did not produce a Cranelift result"
+                    ))
+                })?;
+                define_value(values, *result, value, returns.clone(), function_name)
+            } else {
+                Ok(())
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -210,265 +559,6 @@ fn emit_windows_entrypoint(
     object.clear_context(&mut context);
     Ok(())
 }
-
-#[allow(clippy::too_many_lines)]
-fn emit_statements(
-    statements: &[Statement],
-    builder: &mut FunctionBuilder<'_>,
-    variables: &mut BTreeMap<String, cranelift_frontend::Variable>,
-    functions: &BTreeMap<String, FuncId>,
-    module: &mut ObjectModule,
-) -> Result<bool, CodegenError> {
-    for statement in statements {
-        match statement {
-            Statement::Let {
-                name,
-                annotation,
-                value,
-            } => {
-                if variables.contains_key(name) {
-                    return Err(CodegenError::Unsupported(format!(
-                        "duplicate local '{name}' in codegen"
-                    )));
-                }
-                let initial = emit_expression(value, builder, variables, functions, module)?;
-                let variable = builder.declare_var(clif_type(annotation)?);
-                builder.def_var(variable, initial);
-                variables.insert(name.clone(), variable);
-            }
-            Statement::Assign { name, value } => {
-                let variable = variables.get(name).copied().ok_or_else(|| {
-                    CodegenError::Unsupported(format!(
-                        "assignment to unknown local '{name}' in codegen"
-                    ))
-                })?;
-                let value = emit_expression(value, builder, variables, functions, module)?;
-                builder.def_var(variable, value);
-            }
-            Statement::Return(value) => {
-                let results = if let Some(expression) = value {
-                    vec![emit_expression(
-                        expression, builder, variables, functions, module,
-                    )?]
-                } else {
-                    Vec::new()
-                };
-                builder.ins().return_(&results);
-                return Ok(true);
-            }
-            Statement::If {
-                condition,
-                then_body,
-                else_body,
-            } => {
-                let condition_value =
-                    emit_expression(condition, builder, variables, functions, module)?;
-                let condition = builder
-                    .ins()
-                    .icmp_imm_s(IntCC::NotEqual, condition_value, 0);
-                let then_block = builder.create_block();
-                let else_block = builder.create_block();
-                builder
-                    .ins()
-                    .brif(condition, then_block, &[], else_block, &[]);
-                builder.seal_block(then_block);
-                builder.seal_block(else_block);
-
-                let before = variables.clone();
-                builder.switch_to_block(then_block);
-                let mut then_variables = before.clone();
-                let then_terminated =
-                    emit_statements(then_body, builder, &mut then_variables, functions, module)?;
-                if then_terminated {
-                    builder.switch_to_block(else_block);
-                    let mut else_variables = before;
-                    let else_terminated = emit_statements(
-                        else_body,
-                        builder,
-                        &mut else_variables,
-                        functions,
-                        module,
-                    )?;
-                    if else_terminated {
-                        return Ok(true);
-                    }
-                    let merge = builder.create_block();
-                    builder.ins().jump(merge, &[]);
-                    builder.switch_to_block(merge);
-                    builder.seal_block(merge);
-                } else {
-                    let merge = builder.create_block();
-                    builder.ins().jump(merge, &[]);
-                    builder.switch_to_block(else_block);
-                    let mut else_variables = before;
-                    let else_terminated = emit_statements(
-                        else_body,
-                        builder,
-                        &mut else_variables,
-                        functions,
-                        module,
-                    )?;
-                    if !else_terminated {
-                        builder.ins().jump(merge, &[]);
-                    }
-                    builder.switch_to_block(merge);
-                    builder.seal_block(merge);
-                }
-            }
-            Statement::While { condition, body } => {
-                let header = builder.create_block();
-                let loop_body = builder.create_block();
-                let exit = builder.create_block();
-                builder.ins().jump(header, &[]);
-                builder.switch_to_block(header);
-                let condition_value =
-                    emit_expression(condition, builder, variables, functions, module)?;
-                let condition = builder
-                    .ins()
-                    .icmp_imm_s(IntCC::NotEqual, condition_value, 0);
-                builder.ins().brif(condition, loop_body, &[], exit, &[]);
-                builder.seal_block(loop_body);
-                builder.switch_to_block(loop_body);
-                let mut body_variables = variables.clone();
-                let body_terminated =
-                    emit_statements(body, builder, &mut body_variables, functions, module)?;
-                if !body_terminated {
-                    builder.ins().jump(header, &[]);
-                }
-                builder.seal_block(header);
-                builder.seal_block(exit);
-                builder.switch_to_block(exit);
-            }
-            Statement::Pass => {}
-            other @ Statement::Expression(_) => {
-                return Err(CodegenError::Unsupported(format!(
-                    "statement {other:?} is not yet lowered by Cranelift"
-                )));
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Parse, lower, type-check and emit a native object from Hertz source.
-///
-/// # Errors
-/// Returns syntax, semantic, lowering, backend or filesystem diagnostics.
-pub fn compile_source_to_object(source: &str, output: &Path) -> Result<(), CodegenError> {
-    let module = lower_source(source).map_err(|diagnostics| {
-        CodegenError::Semantic(
-            diagnostics
-                .into_iter()
-                .map(|diagnostic| format!("{}: {}", diagnostic.function, diagnostic.message))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
-    })?;
-    check_module(&module).map_err(|diagnostics| {
-        CodegenError::Semantic(
-            diagnostics
-                .into_iter()
-                .map(|diagnostic| format!("{}: {}", diagnostic.function, diagnostic.message))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
-    })?;
-    let entry = module
-        .functions
-        .iter()
-        .find(|function| function.name == "main")
-        .ok_or_else(|| {
-            CodegenError::Semantic("executable source must define main() -> int".into())
-        })?;
-    if !entry.parameters.is_empty() || entry.returns != Type::Int {
-        return Err(CodegenError::Semantic(
-            "native executable entrypoint must have signature main() -> int".into(),
-        ));
-    }
-    emit_object(&module, output)
-}
-
-fn emit_expression(
-    expression: &Expression,
-    builder: &mut FunctionBuilder<'_>,
-    variables: &BTreeMap<String, cranelift_frontend::Variable>,
-    functions: &BTreeMap<String, FuncId>,
-    module: &mut ObjectModule,
-) -> Result<cranelift_codegen::ir::Value, CodegenError> {
-    match expression {
-        Expression::Int(value) => Ok(builder.ins().iconst(types::I64, *value)),
-        Expression::Bool(value) => Ok(builder.ins().iconst(types::I8, i64::from(*value))),
-        Expression::Name(name) => variables
-            .get(name)
-            .map(|variable| builder.use_var(*variable))
-            .ok_or_else(|| CodegenError::Unsupported(format!("unknown local '{name}' in codegen"))),
-        Expression::Unary { op, value } => {
-            let value = emit_expression(value, builder, variables, functions, module)?;
-            match op {
-                UnaryOperator::Positive => Ok(value),
-                UnaryOperator::Negative => Ok(builder.ins().ineg(value)),
-                UnaryOperator::Not => {
-                    let result = builder.ins().icmp_imm_s(IntCC::Equal, value, 0);
-                    let yes = builder.ins().iconst(types::I8, 1);
-                    let no = builder.ins().iconst(types::I8, 0);
-                    Ok(builder.ins().select(result, yes, no))
-                }
-            }
-        }
-        Expression::Compare { op, left, right } => {
-            let left = emit_expression(left, builder, variables, functions, module)?;
-            let right = emit_expression(right, builder, variables, functions, module)?;
-            let condition = match op {
-                Comparison::Equal => IntCC::Equal,
-                Comparison::NotEqual => IntCC::NotEqual,
-                Comparison::Less => IntCC::SignedLessThan,
-                Comparison::LessEqual => IntCC::SignedLessThanOrEqual,
-                Comparison::Greater => IntCC::SignedGreaterThan,
-                Comparison::GreaterEqual => IntCC::SignedGreaterThanOrEqual,
-            };
-            let result = builder.ins().icmp(condition, left, right);
-            let yes = builder.ins().iconst(types::I8, 1);
-            let no = builder.ins().iconst(types::I8, 0);
-            Ok(builder.ins().select(result, yes, no))
-        }
-        Expression::Binary { op, left, right } => {
-            let left = emit_expression(left, builder, variables, functions, module)?;
-            let right = emit_expression(right, builder, variables, functions, module)?;
-            let value = match op {
-                BinaryOperator::Add => builder.ins().iadd(left, right),
-                BinaryOperator::Subtract => builder.ins().isub(left, right),
-                BinaryOperator::Multiply => builder.ins().imul(left, right),
-                BinaryOperator::Divide | BinaryOperator::FloorDivide | BinaryOperator::Modulo => {
-                    return Err(CodegenError::Unsupported(format!(
-                        "integer operator {op:?} is not lowered until Hertz division/modulo semantics are implemented exactly"
-                    )));
-                }
-            };
-            Ok(value)
-        }
-        Expression::Call {
-            function,
-            arguments,
-        } => {
-            let id = functions.get(function).ok_or_else(|| {
-                CodegenError::Unsupported(format!("unknown function '{function}' in codegen"))
-            })?;
-            let local = module.declare_func_in_func(*id, builder.func);
-            let args = arguments
-                .iter()
-                .map(|argument| emit_expression(argument, builder, variables, functions, module))
-                .collect::<Result<Vec<_>, _>>()?;
-            let call = builder.ins().call(local, &args);
-            builder.inst_results(call).first().copied().ok_or_else(|| {
-                CodegenError::Unsupported(format!("void function '{function}' used as a value"))
-            })
-        }
-        other => Err(CodegenError::Unsupported(format!(
-            "expression {other:?} is not yet lowered by Cranelift"
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{compile_source_to_object, emit_object};
@@ -683,6 +773,20 @@ mod tests {
     }
 
     #[test]
+    fn rejects_float_literal_native_codegen_until_float_backend_is_implemented() {
+        let source = "def main() -> int:\n    value: float = 1.25\n    return 0\n";
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("float.o");
+        let error = compile_source_to_object(source, &output)
+            .expect_err("MIR float values must not be miscompiled by the int/bool backend");
+        assert!(
+            error.to_string().contains("does not yet lower float"),
+            "actual error: {error}"
+        );
+        assert!(!output.exists());
+    }
+
+    #[test]
     fn refuses_integer_division_until_python_semantics_are_implemented() {
         let module = Module {
             functions: vec![Function {
@@ -708,7 +812,29 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let output = directory.path().join("unsupported.o");
         let error = emit_object(&module, &output).expect_err("floor division must not miscompile");
-        assert!(error.to_string().contains("not lowered"));
+        assert!(
+            error.to_string().contains("not lowered"),
+            "actual codegen error: {error}"
+        );
         assert!(!output.exists());
     }
+}
+
+#[test]
+fn backend_rejects_unverified_mir_before_object_emission() {
+    let invalid = MirModule {
+        functions: vec![MirFunction {
+            name: "invalid".into(),
+            parameters: vec![],
+            returns: Type::None,
+            locals: vec![],
+            blocks: vec![],
+            entry: BlockId(0),
+        }],
+    };
+    let directory = tempfile::tempdir().expect("tempdir");
+    let output = directory.path().join("invalid.o");
+    let error = emit_mir_object(&invalid, &output).expect_err("backend must reject invalid MIR");
+    assert!(error.to_string().contains("entry block"));
+    assert!(!output.exists());
 }

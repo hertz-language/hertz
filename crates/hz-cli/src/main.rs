@@ -9,17 +9,11 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Parse source using the Rust-native Ruff Python grammar frontend.
 /// Parsing is independent from Python; semantic and native lowering are separate
 /// stages with their own explicit implementation coverage.
-fn parse_source(path: &Path) -> Result<(), String> {
+fn parse_source(path: &Path, format: &str) -> Result<(), String> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("{}: cannot read source: {error}", path.display()))?;
     let parsed = hertz_parser::parse_source_diagnostics(&source, &path.display().to_string())
-        .map_err(|items| {
-            items
-                .into_iter()
-                .map(|item| item.to_string())
-                .collect::<Vec<_>>()
-                .join("\n")
-        })?;
+        .map_err(|items| render_diagnostics(items, &source, format))?;
 
     println!(
         "OK: Rust-native Python grammar syntax parsed; {} top-level statement(s).",
@@ -28,30 +22,17 @@ fn parse_source(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn check_source(path: &Path) -> Result<(), String> {
+fn check_source(path: &Path, format: &str) -> Result<(), String> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("{}: cannot read source: {error}", path.display()))?;
-    let module = hertz_semantic::lower_source(&source).map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(|diagnostic| {
-                diagnostic
-                    .into_shared(Some(&path.display().to_string()))
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
-    let checked = hertz_semantic::check_module(&module).map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(|diagnostic| {
-                diagnostic
-                    .into_shared(Some(&path.display().to_string()))
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+    let checked = hertz_semantic::check_source(&source).map_err(|diagnostics| {
+        render_diagnostics(
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| diagnostic.into_shared(Some(&path.display().to_string()))),
+            &source,
+            format,
+        )
     })?;
     println!(
         "OK: Rust-native semantic check passed; {} function(s) checked.",
@@ -60,20 +41,58 @@ fn check_source(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn render_diagnostics(
+    diagnostics: impl IntoIterator<Item = hertz_diagnostics::Diagnostic>,
+    source: &str,
+    format: &str,
+) -> String {
+    let diagnostics = diagnostics.into_iter().collect::<Vec<_>>();
+    if format == "json" {
+        format!(
+            "[{}]",
+            diagnostics
+                .iter()
+                .map(hertz_diagnostics::Diagnostic::to_json)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    } else {
+        diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.render_with_source(source))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+fn requested_diagnostic_format(args: &[String]) -> Result<&str, String> {
+    let format = args
+        .iter()
+        .find_map(|argument| argument.strip_prefix("--format="))
+        .or_else(|| {
+            args.windows(2)
+                .find(|pair| pair[0] == "--format")
+                .map(|pair| pair[1].as_str())
+        })
+        .unwrap_or("text");
+    match format {
+        "text" | "json" => Ok(format),
+        other => Err(format!(
+            "unsupported diagnostic format '{other}'; use text or json"
+        )),
+    }
+}
+
 fn build_native(source_path: &Path) -> Result<PathBuf, String> {
     let source_path = fs::canonicalize(source_path)
         .map_err(|error| format!("cannot resolve source path: {error}"))?;
     let source = fs::read_to_string(&source_path)
         .map_err(|error| format!("{}: cannot read source: {error}", source_path.display()))?;
-    let object_path = source_path.with_extension(if cfg!(windows) {
-        "hertz.obj"
-    } else {
-        "hertz.o"
-    });
+    let object_path = source_path.with_extension(if cfg!(windows) { "hz.obj" } else { "hz.o" });
     let executable_path = source_path.with_extension(if cfg!(windows) {
-        "hertz-bin.exe"
+        "hz-bin.exe"
     } else {
-        "hertz-bin"
+        "hz-bin"
     });
     hertz_codegen::compile_source_to_object(&source, &object_path)
         .map_err(|error| format!("native compilation failed: {error}"))?;
@@ -93,28 +112,56 @@ fn link_object_file(object_path: &Path) -> Result<PathBuf, String> {
     Ok(executable_path)
 }
 
+const PLANNED_COMMANDS: &[&str] = &[
+    "init", "search", "info", "add", "remove", "install", "list", "update", "build", "publish",
+    "test", "fmt", "lint", "doc", "repl", "lsp",
+];
+
+fn is_planned_command(command: &str) -> bool {
+    PLANNED_COMMANDS.contains(&command)
+}
+
 fn usage() {
-    println!("Hertz {VERSION} — Python-syntax native compiler prototype");
+    println!("hz {VERSION} — Hertz Python-syntax native compiler prototype");
     println!("Usage:");
-    println!("  hertz parse <file.py|file.hz>    Parse source with the Rust-native parser");
+    println!("  hz parse <file.py|file.hz>    Parse source with the Rust-native parser");
+    println!("      --format text|json        Select diagnostic output format (default: text)");
     println!(
-        "  hertz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
+        "  hz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
     );
-    println!("  hertz object <file.py|file.hz>   Produce a native object file with Cranelift");
-    println!("  hertz link <file.o|file.obj>     Link a Hertz object into a native executable");
-    println!("  hertz compile <file.py|file.hz>  Compile and link a native executable");
-    println!("  hertz run <file.py|file.hz>      Compile, link and execute a native program");
-    println!("  hertz version");
-    println!("  hertz doctor");
-    println!("  hertz status");
+    println!("  hz object <file.py|file.hz>   Produce a native object file with Cranelift");
+    println!("  hz link <file.o|file.obj>     Link a Hertz object into a native executable");
+    println!("  hz compile <file.py|file.hz>  Compile and link a native executable");
+    println!("  hz run <file.py|file.hz>      Compile, link and execute a native program");
+    println!("  hz version");
+    println!("  hz doctor");
+    println!("  hz status");
+    println!();
+    println!("Planned package commands (not implemented yet):");
+    println!("  hz init       Initialize a Hertz project");
+    println!("  hz search     Search the Spectrum package registry");
+    println!("  hz info       Show package information");
+    println!("  hz add        Add a dependency");
+    println!("  hz remove     Remove a dependency");
+    println!("  hz install    Install project dependencies");
+    println!("  hz list       List installed packages");
+    println!("  hz update     Update dependencies");
+    println!("  hz build      Build a project distribution");
+    println!("  hz publish    Publish a package to Spectrum");
+    println!();
+    println!("Planned developer commands: test, fmt, lint, doc, repl, lsp.");
 }
 
 #[allow(clippy::too_many_lines)]
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("help" | "--help" | "-h") | None => {
+            usage();
+            ExitCode::SUCCESS
+        }
         Some("version" | "--version" | "-V") => {
-            println!("hertz {VERSION}");
+            println!("hz {VERSION}");
             ExitCode::SUCCESS
         }
         Some("doctor") => match hertz_linker::check_environment() {
@@ -123,7 +170,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("hertz doctor: {error}");
+                eprintln!("hz doctor: {error}");
                 ExitCode::FAILURE
             }
         },
@@ -139,6 +186,10 @@ fn main() -> ExitCode {
                 "Runtime: minimal native process entrypoint; no general-purpose Hertz runtime"
             );
             println!("Python frontend/C source generation: removed from the CLI execution path");
+            println!("CLI executable: hz");
+            println!(
+                "Planned package commands: init, search, info, add, remove, install, list, update, build, publish."
+            );
             ExitCode::SUCCESS
         }
         Some("parse") => {
@@ -147,10 +198,21 @@ fn main() -> ExitCode {
                 usage();
                 return ExitCode::from(2);
             }
-            match parse_source(Path::new(&args[1])) {
+            let format = match requested_diagnostic_format(&args[2..]) {
+                Ok(format) => format,
+                Err(error) => {
+                    eprintln!("hz: {error}");
+                    return ExitCode::from(2);
+                }
+            };
+            match parse_source(Path::new(&args[1]), format) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("hertz: error: {error}");
+                    if format == "json" {
+                        eprintln!("{error}");
+                    } else {
+                        eprintln!("hz: error: {error}");
+                    }
                     ExitCode::FAILURE
                 }
             }
@@ -161,10 +223,21 @@ fn main() -> ExitCode {
                 usage();
                 return ExitCode::from(2);
             }
-            match check_source(Path::new(&args[1])) {
+            let format = match requested_diagnostic_format(&args[2..]) {
+                Ok(format) => format,
+                Err(error) => {
+                    eprintln!("hz: {error}");
+                    return ExitCode::from(2);
+                }
+            };
+            match check_source(Path::new(&args[1]), format) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("hertz: error: {error}");
+                    if format == "json" {
+                        eprintln!("{error}");
+                    } else {
+                        eprintln!("hz: error: {error}");
+                    }
                     ExitCode::FAILURE
                 }
             }
@@ -179,7 +252,7 @@ fn main() -> ExitCode {
             let source = match fs::read_to_string(source_path) {
                 Ok(source) => source,
                 Err(error) => {
-                    eprintln!("hertz: cannot read {}: {error}", source_path.display());
+                    eprintln!("hz: cannot read {}: {error}", source_path.display());
                     return ExitCode::FAILURE;
                 }
             };
@@ -190,7 +263,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("hertz: code generation failed: {error}");
+                    eprintln!("hz: code generation failed: {error}");
                     ExitCode::FAILURE
                 }
             }
@@ -207,7 +280,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("hertz: {error}");
+                    eprintln!("hz: {error}");
                     ExitCode::FAILURE
                 }
             }
@@ -224,7 +297,7 @@ fn main() -> ExitCode {
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("hertz: {error}");
+                    eprintln!("hz: {error}");
                     ExitCode::FAILURE
                 }
             }
@@ -238,7 +311,7 @@ fn main() -> ExitCode {
             let executable = match build_native(Path::new(&args[1])) {
                 Ok(path) => path,
                 Err(error) => {
-                    eprintln!("hertz: {error}");
+                    eprintln!("hz: {error}");
                     return ExitCode::FAILURE;
                 }
             };
@@ -247,14 +320,20 @@ fn main() -> ExitCode {
                     u8::try_from(status.code().unwrap_or(1).clamp(0, 255)).unwrap_or(1),
                 ),
                 Err(error) => {
-                    eprintln!("hertz: cannot execute {}: {error}", executable.display());
+                    eprintln!("hz: cannot execute {}: {error}", executable.display());
                     ExitCode::FAILURE
                 }
             }
         }
-        _ => {
-            usage();
-            ExitCode::SUCCESS
+        Some(command) if is_planned_command(command) => {
+            eprintln!("error: 'hz {command}' is planned but not implemented in this release");
+            eprintln!("Run 'hz --help' to see implemented and planned commands.");
+            ExitCode::from(3)
+        }
+        Some(command) => {
+            eprintln!("error: unknown command '{command}'");
+            eprintln!("Run 'hz --help' to see available commands.");
+            ExitCode::from(2)
         }
     }
 }

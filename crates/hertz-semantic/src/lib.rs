@@ -5,7 +5,10 @@
 
 use hertz_diagnostics::{Diagnostic as SharedDiagnostic, SourceSpan};
 use hertz_types::Type;
+use ruff_text_size::Ranged;
 use std::collections::{BTreeMap, BTreeSet};
+
+mod ownership;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Module {
@@ -52,7 +55,7 @@ pub enum Expression {
     None,
     Bool(bool),
     Int(i64),
-    Float,
+    Float(u64),
     Str(String),
     Name(String),
     Binary {
@@ -204,11 +207,70 @@ pub fn check_module(module: &Module) -> Result<CheckedModule, Vec<Diagnostic>> {
     }
 
     if diagnostics.is_empty() {
+        diagnostics.extend(ownership::check_module(module));
+    }
+    if diagnostics.is_empty() {
         Ok(CheckedModule {
             functions: signatures,
         })
     } else {
         Err(diagnostics)
+    }
+}
+
+/// Type-check Python-syntax source and attach function-level source locations
+/// to diagnostics emitted by the current typed semantic checker.
+///
+/// The current semantic IR does not yet preserve per-expression spans. Until
+/// that representation is upgraded, function ranges provide a truthful coarse
+/// location instead of presenting unlocated semantic errors.
+///
+/// # Errors
+/// Returns parser, lowering or type-checking diagnostics.
+pub fn check_source(source: &str) -> Result<CheckedModule, Vec<Diagnostic>> {
+    let module = lower_source(source)?;
+    match check_module(&module) {
+        Ok(checked) => Ok(checked),
+        Err(mut diagnostics) => {
+            let parsed =
+                hertz_parser::parse_module_ast_with_diagnostics(source).map_err(|items| {
+                    items
+                        .into_iter()
+                        .map(|item| Diagnostic {
+                            function: "<module>".into(),
+                            message: item.message,
+                            code: item.code,
+                            span: Some(SourceSpan::new(
+                                item.start_byte,
+                                item.end_byte,
+                                item.line,
+                                item.column,
+                                item.end_line,
+                                item.end_column,
+                            )),
+                        })
+                        .collect::<Vec<_>>()
+                })?;
+            let function_spans = parsed
+                .body
+                .iter()
+                .filter_map(|statement| {
+                    let ruff_python_ast::Stmt::FunctionDef(function) = statement else {
+                        return None;
+                    };
+                    Some((
+                        function.name.to_string(),
+                        source_span_for_range(source, function.range()),
+                    ))
+                })
+                .collect::<BTreeMap<_, _>>();
+            for diagnostic in &mut diagnostics {
+                if diagnostic.span.is_none() {
+                    diagnostic.span = function_spans.get(&diagnostic.function).copied();
+                }
+            }
+            Err(diagnostics)
+        }
     }
 }
 
@@ -337,7 +399,7 @@ impl FunctionChecker<'_> {
             Expression::None => Type::None,
             Expression::Bool(_) => Type::Bool,
             Expression::Int(_) => Type::Int,
-            Expression::Float => Type::Float,
+            Expression::Float(_) => Type::Float,
             Expression::Str(_) => Type::Str,
             Expression::Name(name) => self.lookup(name).cloned().unwrap_or_else(|| {
                 self.error(format!("unknown variable '{name}'"));
@@ -685,7 +747,12 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
             ));
             continue;
         };
-        let body = lower_statements(&function.body, function.name.as_str(), &mut diagnostics);
+        let body = lower_statements(
+            &function.body,
+            function.name.as_str(),
+            source,
+            &mut diagnostics,
+        );
         functions.push(Function {
             name: function.name.to_string(),
             parameters,
@@ -708,14 +775,41 @@ fn annotation_type(expression: &ruff_python_ast::Expr) -> Option<Type> {
     }
 }
 
+fn source_span_for_range(source: &str, range: ruff_text_size::TextRange) -> SourceSpan {
+    fn line_column(source: &str, offset: usize) -> (usize, usize) {
+        let offset = offset.min(source.len());
+        let boundary = (0..=offset)
+            .rev()
+            .find(|index| source.is_char_boundary(*index))
+            .unwrap_or(0);
+        let prefix = &source[..boundary];
+        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+        let column = prefix
+            .rsplit_once('\n')
+            .map_or(prefix, |(_, current)| current)
+            .chars()
+            .count()
+            + 1;
+        (line, column)
+    }
+    let start = range.start().to_u32();
+    let end = range.end().to_u32();
+    let (line, column) = line_column(source, start as usize);
+    let (end_line, end_column) = line_column(source, end as usize);
+    SourceSpan::new(start, end, line, column, end_line, end_column)
+}
+
 #[allow(clippy::too_many_lines)]
 fn lower_statements(
     statements: &[ruff_python_ast::Stmt],
     function: &str,
+    source: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Statement> {
     let mut lowered = Vec::new();
     for statement in statements {
+        let diagnostic_start = diagnostics.len();
+        let range = statement.range();
         match statement {
             ruff_python_ast::Stmt::AnnAssign(assignment) => {
                 let ruff_python_ast::Expr::Name(target) = assignment.target.as_ref() else {
@@ -793,7 +887,7 @@ fn lower_statements(
                 else {
                     continue;
                 };
-                let then_body = lower_statements(&statement.body, function, diagnostics);
+                let then_body = lower_statements(&statement.body, function, source, diagnostics);
                 let mut else_body = Vec::new();
                 for clause in &statement.elif_else_clauses {
                     if clause.test.is_some() {
@@ -803,7 +897,7 @@ fn lower_statements(
                             "elif clauses are not supported in the initial Rust semantic frontend",
                         ));
                     } else {
-                        else_body = lower_statements(&clause.body, function, diagnostics);
+                        else_body = lower_statements(&clause.body, function, source, diagnostics);
                     }
                 }
                 lowered.push(Statement::If {
@@ -817,7 +911,7 @@ fn lower_statements(
                 else {
                     continue;
                 };
-                let body = lower_statements(&statement.body, function, diagnostics);
+                let body = lower_statements(&statement.body, function, source, diagnostics);
                 lowered.push(Statement::While { condition, body });
             }
             ruff_python_ast::Stmt::Pass(_) => lowered.push(Statement::Pass),
@@ -828,6 +922,14 @@ fn lower_statements(
                     "statement {other:?} is not supported by the initial Rust semantic frontend"
                 ),
             )),
+        }
+        if diagnostics.len() > diagnostic_start {
+            let span = source_span_for_range(source, range);
+            for diagnostic in &mut diagnostics[diagnostic_start..] {
+                if diagnostic.span.is_none() {
+                    diagnostic.span = Some(span);
+                }
+            }
         }
     }
     lowered
@@ -865,7 +967,7 @@ fn lower_expression(
                     None
                 }
             }
-            Number::Float(_) => Some(Expression::Float),
+            Number::Float(value) => Some(Expression::Float(value.to_bits())),
             Number::Complex { .. } => {
                 diagnostics.push(unsupported());
                 None
@@ -982,6 +1084,13 @@ mod source_lowering_tests {
     }
 
     #[test]
+    fn rejects_use_after_move_in_python_syntax_source() {
+        let source = "def consume(value: str) -> str:\n    owned: str = value\n    return value\n";
+        let errors = super::check_source(source).expect_err("the first assignment moves value");
+        assert!(errors.iter().any(|error| error.code == "HRT2201"));
+    }
+
+    #[test]
     fn reports_unsupported_syntax_semantics_instead_of_dropping_them() {
         let source = "def main() -> None:\n    for value in [1, 2]:\n        print(value)\n";
         let errors = lower_source(source).expect_err("unsupported for loop");
@@ -996,6 +1105,32 @@ mod source_lowering_tests {
 #[cfg(test)]
 mod structured_diagnostic_tests {
     use super::lower_source;
+
+    #[test]
+    fn semantic_lowering_diagnostics_include_statement_source_spans() {
+        let source = "def main() -> None:\n    for value in [1, 2]:\n        print(value)\n";
+        let errors = lower_source(source).expect_err("unsupported loop");
+        let diagnostic = errors
+            .iter()
+            .find(|item| item.code == "HRT2102")
+            .expect("unsupported diagnostic");
+        let span = diagnostic.span.expect("statement source span");
+        assert_eq!(span.line, 2);
+        assert_eq!(span.column, 5);
+        assert!(span.end_byte > span.start_byte);
+    }
+
+    #[test]
+    fn typed_semantic_diagnostics_include_function_source_spans() {
+        let source = "def main() -> int:\n    answer: int = \"wrong\"\n    return answer\n";
+        let errors = super::check_source(source).expect_err("type mismatch");
+        let diagnostic = errors
+            .iter()
+            .find(|item| item.code == "HRT2003")
+            .expect("type diagnostic");
+        assert_eq!(diagnostic.span.expect("function span").line, 1);
+    }
+
     #[test]
     fn parser_diagnostics_survive_semantic_frontend_boundary() {
         let errors = lower_source("def broken(:\n    pass\n").expect_err("invalid syntax");

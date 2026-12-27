@@ -1,10 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/hertz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir"]
-default-members = ["crates/hertz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir"]
+members = ["crates/hz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir", "crates/hertz-runtime"]
+default-members = ["crates/hz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir", "crates/hertz-runtime"]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 license = "UNLICENSED"
 repository = "https://github.com/hertz-language/hertz"

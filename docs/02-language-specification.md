@@ -21,11 +21,11 @@ Hertz is strictly statically checked. No implicit `Any`, dynamic escape hatch, o
 
 Python `int` is arbitrary precision. Hertz v0.0.3 `int` is signed 64-bit two's-complement with wrapping arithmetic; it is not semantically interchangeable with Python `int`. See the subset semantics document.
 
-## Current compiler pipeline
+## Compilation and implementation boundary
 
-Source -> Rust-native Ruff Python grammar parser -> restricted source-to-typed-IR lowering and semantic checking -> Cranelift native object generation -> platform linker -> native executable.
+Hertz compilation transforms accepted source into a native executable through parsing, semantic analysis, verified intermediate representations, native code generation and platform linking. This is a conceptual language-toolchain boundary, not a commitment to a specific compiler backend, object format, linker or host ABI.
 
-Linux x86_64 uses GNU `ld` and glibc startup objects. Windows x86_64 uses MSVC `link.exe`, Windows SDK `kernel32.lib`, and a generated `mainCRTStartup` entrypoint. No Python interpreter, CPython runtime, C source generator, GCC, or Clang is used in the Hertz compilation path.
+Backend, linker and platform implementation choices belong in the compiler architecture documentation and the release-specific compatibility matrix, not in the language specification. Generated Hertz programs must not embed, link, bundle, invoke or fall back to CPython. The native compilation path must not silently delegate Hertz source execution to another language runtime.
 
 ## Runtime boundary
 

@@ -11,4 +11,5 @@ workspace = true
 
 [dependencies]
 hertz-types = { path = "../hertz-types" }
+hertz-semantic = { path = "../hertz-semantic" }
 hertz-diagnostics = { path = "../hertz-diagnostics" }

@@ -5,8 +5,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-fn hertz() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_hertz"))
+fn hz() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_hz"))
 }
 
 fn temp_dir() -> PathBuf {
@@ -24,11 +24,7 @@ fn run_source(source: &str, command: &str) -> (std::process::Output, PathBuf) {
     let path = dir.join("main.hz");
     fs::write(&path, source).unwrap();
     (
-        Command::new(hertz())
-            .arg(command)
-            .arg(&path)
-            .output()
-            .unwrap(),
+        Command::new(hz()).arg(command).arg(&path).output().unwrap(),
         dir,
     )
 }
@@ -43,7 +39,7 @@ fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
     let dir = temp_dir();
     let path = dir.join("main.hz");
     fs::write(&path, source).unwrap();
-    let mut command = Command::new(hertz());
+    let mut command = Command::new(hz());
     command
         .arg("run")
         .arg(&path)
@@ -59,9 +55,9 @@ fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
         String::from_utf8_lossy(&output.stderr)
     );
     let artifact = if cfg!(windows) {
-        dir.join("main.hertz-bin.exe")
+        dir.join("main.hz-bin.exe")
     } else {
-        dir.join("main.hertz-bin")
+        dir.join("main.hz-bin")
     };
     assert!(
         artifact.exists(),
@@ -69,6 +65,32 @@ fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
         artifact.display()
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn doctor_reports_missing_native_linker_with_nonzero_exit() {
+    let output = Command::new(hz())
+        .arg("doctor")
+        .env("HERTZ_LD", "/definitely/missing/hertz-linker")
+        .output()
+        .expect("run hz doctor");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot start GNU ld"), "{stderr}");
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+fn doctor_reports_missing_windows_sdk_import_library() {
+    let output = Command::new(hz())
+        .arg("doctor")
+        .env("HERTZ_KERNEL32_LIB", "Z:\\missing\\kernel32.lib")
+        .output()
+        .expect("run hz doctor");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("kernel32.lib"), "{stderr}");
 }
 
 #[test]
@@ -161,7 +183,7 @@ fn rust_native_parse_does_not_require_python_on_path() {
     )
     .unwrap();
 
-    let output = Command::new(hertz())
+    let output = Command::new(hz())
         .arg("parse")
         .arg(&path)
         .env("PATH", "")
@@ -188,7 +210,7 @@ fn rust_native_check_does_not_require_python_on_path() {
     )
     .unwrap();
 
-    let output = Command::new(hertz())
+    let output = Command::new(hz())
         .arg("check")
         .arg(&path)
         .env("PATH", "")
@@ -215,7 +237,7 @@ fn rust_native_object_command_compiles_without_python_or_c_compiler() {
     )
     .unwrap();
 
-    let output = Command::new(hertz())
+    let output = Command::new(hz())
         .arg("object")
         .arg(&path)
         .env("PATH", "")
@@ -244,7 +266,7 @@ fn compile_command_emits_native_executable_without_python_or_c_compiler() {
     let path = dir.join("main.hz");
     fs::write(&path, "def main() -> int:\n    return 7\n").unwrap();
 
-    let mut command = Command::new(hertz());
+    let mut command = Command::new(hz());
     command
         .arg("compile")
         .arg(&path)
@@ -260,9 +282,9 @@ fn compile_command_emits_native_executable_without_python_or_c_compiler() {
     );
 
     let executable = dir.join(if cfg!(windows) {
-        "main.hertz-bin.exe"
+        "main.hz-bin.exe"
     } else {
-        "main.hertz-bin"
+        "main.hz-bin"
     });
     assert!(executable.is_file());
     let execution = Command::new(executable)
@@ -282,7 +304,7 @@ fn link_command_links_cranelift_object_without_python_or_c_compiler() {
     let source = dir.join("main.hz");
     fs::write(&source, "def main() -> int:\n    return 42\n").unwrap();
 
-    let object_output = Command::new(hertz())
+    let object_output = Command::new(hz())
         .arg("object")
         .arg(&source)
         .env("PATH", "")
@@ -297,7 +319,7 @@ fn link_command_links_cranelift_object_without_python_or_c_compiler() {
     );
 
     let object = dir.join(if cfg!(windows) { "main.obj" } else { "main.o" });
-    let mut link_command = Command::new(hertz());
+    let mut link_command = Command::new(hz());
     link_command
         .arg("link")
         .arg(&object)
@@ -317,5 +339,70 @@ fn link_command_links_cranelift_object_without_python_or_c_compiler() {
         .status()
         .expect("run linked executable");
     assert_eq!(execution.code(), Some(42));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn help_uses_hz_and_documents_spectrum_commands_as_planned() {
+    let output = Command::new(hz()).arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("hz parse"));
+    assert!(stdout.contains("hz search"));
+    assert!(stdout.contains("hz publish"));
+    assert!(stdout.contains("not implemented yet"));
+}
+
+#[test]
+fn spectrum_commands_are_reserved_but_not_misreported_as_implemented() {
+    for command in [
+        "init", "search", "info", "add", "remove", "install", "list", "update", "build", "publish",
+    ] {
+        let output = Command::new(hz()).arg(command).output().unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(3),
+            "planned command {command} must return exit code 3"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("planned but not implemented"),
+            "planned command {command} must explain its status"
+        );
+    }
+}
+
+#[test]
+fn unknown_cli_command_returns_exit_code_two() {
+    let output = Command::new(hz()).arg("not-a-command").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown command"));
+}
+
+#[test]
+fn parse_command_renders_source_excerpt_and_caret() {
+    let (output, dir) = run_source("def main(:\n    pass\n", "parse");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains("1 | def main(:"), "{stderr}");
+    assert!(stderr.contains('^'), "{stderr}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn parse_command_emits_json_diagnostics() {
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(&path, "def main(:\n    pass\n").unwrap();
+    let output = Command::new(hz())
+        .arg("parse")
+        .arg(&path)
+        .arg("--format=json")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.starts_with(r#"[{"code":"HRT1001""#), "{stderr}");
+    assert!(stderr.contains(r#""span":"#), "{stderr}");
+    assert!(stderr.contains(r#""severity":"error""#), "{stderr}");
     fs::remove_dir_all(dir).unwrap();
 }

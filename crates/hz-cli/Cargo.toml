@@ -1,5 +1,5 @@
 [package]
-name = "hertz"
+name = "hz-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,3 +15,7 @@ hertz-semantic = { path = "../hertz-semantic" }
 hertz-codegen = { path = "../hertz-codegen" }
 hertz-linker = { path = "../hertz-linker" }
 hertz-diagnostics = { path = "../hertz-diagnostics" }
+
+[[bin]]
+name = "hz"
+path = "src/main.rs"

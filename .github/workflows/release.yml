@@ -13,23 +13,29 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            toolchain: stable
-            asset: hertz-linux-x86_64
+            toolchain: 1.100.1
+            asset: hz-linux-x86_64
             archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            toolchain: stable-x86_64-pc-windows-msvc
-            asset: hertz-windows-x86_64
+            toolchain: 1.100.1-x86_64-pc-windows-msvc
+            asset: hz-windows-x86_64
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate changelog release entry
+        run: python3 scripts/validate_changelog.py
       - name: Validate machine-readable compatibility matrix
         run: node -e "JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json', 'utf8'))"
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}
           targets: ${{ matrix.target }}
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
@@ -45,15 +51,15 @@ jobs:
       - name: Native compiler smoke test (Linux)
         if: runner.os == 'Linux'
         run: |
-          ./target/${{ matrix.target }}/release/hertz doctor
-          ./target/${{ matrix.target }}/release/hertz parse examples/hello.hz
-          ./target/${{ matrix.target }}/release/hertz check examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz doctor
+          ./target/${{ matrix.target }}/release/hz parse examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz check examples/hello.hz
           set +e
-          ./target/${{ matrix.target }}/release/hertz run examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz run examples/hello.hz
           status=$?
           set -e
           test "$status" -eq 42
-          if ldd examples/hello.hertz-bin | grep -qi python; then
+          if ldd examples/hello.hz-bin | grep -qi python; then
             echo "Unexpected CPython dependency in native executable" >&2
             exit 1
           fi
@@ -62,50 +68,50 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          & "./target/${{ matrix.target }}/release/hertz.exe" doctor
-          & "./target/${{ matrix.target }}/release/hertz.exe" parse examples/hello.hz
-          & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
-          & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hz.exe" doctor
+          & "./target/${{ matrix.target }}/release/hz.exe" parse examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hz.exe" check examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hz.exe" run examples/hello.hz
           $programExitCode = $LASTEXITCODE
           if ($programExitCode -ne 42) { throw "Windows native execution smoke test failed: $programExitCode" }
           $LASTEXITCODE = 0
-          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hz-bin.exe | Out-String)
           if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
       - name: Package Linux archive
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist
-          cp target/${{ matrix.target }}/release/hertz dist/hertz
-          tar -czf ${{ matrix.asset }}.tar.gz -C dist hertz
+          cp target/${{ matrix.target }}/release/hz dist/hz
+          tar -czf ${{ matrix.asset }}.tar.gz -C dist hz
           sha256sum ${{ matrix.asset }}.tar.gz > ${{ matrix.asset }}.tar.gz.sha256
           sha256sum -c ${{ matrix.asset }}.tar.gz.sha256
           mkdir -p verify
           tar -xzf ${{ matrix.asset }}.tar.gz -C verify
-          chmod +x verify/hertz
-          ./verify/hertz doctor
+          chmod +x verify/hz
+          ./verify/hz doctor
           set +e
-          ./verify/hertz run examples/hello.hz
+          ./verify/hz run examples/hello.hz
           status=$?
           set -e
           test "$status" -eq 42
-          if ldd examples/hello.hertz-bin | grep -qi python; then
+          if ldd examples/hello.hz-bin | grep -qi python; then
             echo "Unexpected CPython dependency in packaged executable" >&2
             exit 1
           fi
-          ldd verify/hertz | tee compiler-dependencies.txt
+          ldd verify/hz | tee compiler-dependencies.txt
           if grep -qi python compiler-dependencies.txt; then
             echo "Unexpected CPython dependency in Hertz compiler" >&2
             exit 1
           fi
-          test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hertz"
+          test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hz"
       - name: Package Windows archive
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/hertz.exe" "dist/hertz.exe"
+          Copy-Item "target/${{ matrix.target }}/release/hz.exe" "dist/hz.exe"
           Push-Location dist
-          Compress-Archive -Path hertz.exe -DestinationPath "../${{ matrix.asset }}.zip" -Force
+          Compress-Archive -Path hz.exe -DestinationPath "../${{ matrix.asset }}.zip" -Force
           Pop-Location
           (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower() + "  ${{ matrix.asset }}.zip" | Set-Content "${{ matrix.asset }}.zip.sha256"
           $expected = (Get-Content "${{ matrix.asset }}.zip.sha256").Split(' ')[0]
@@ -113,16 +119,16 @@ jobs:
           if ($actual -ne $expected) { throw "Windows archive checksum mismatch" }
           Expand-Archive -Path "${{ matrix.asset }}.zip" -DestinationPath verify -Force
           $PSNativeCommandUseErrorActionPreference = $false
-          & "./verify/hertz.exe" doctor
-          & "./verify/hertz.exe" run examples/hello.hz
+          & "./verify/hz.exe" doctor
+          & "./verify/hz.exe" run examples/hello.hz
           $programExitCode = $LASTEXITCODE
           if ($programExitCode -ne 42) { throw "Packaged Windows executable smoke test failed: $programExitCode" }
           $LASTEXITCODE = 0
-          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hz-bin.exe | Out-String)
           if ($dependencies -match "python") { throw "Unexpected CPython dependency in packaged executable" }
           $compilerFiles = @(Get-ChildItem verify -Recurse -File)
-          if ($compilerFiles.Count -ne 1 -or $compilerFiles[0].Name -ne "hertz.exe") { throw "Unexpected file in Windows compiler archive" }
-          $compilerDependencies = (& dumpbin /DEPENDENTS verify/hertz.exe | Out-String)
+          if ($compilerFiles.Count -ne 1 -or $compilerFiles[0].Name -ne "hz.exe") { throw "Unexpected file in Windows compiler archive" }
+          $compilerDependencies = (& dumpbin /DEPENDENTS verify/hz.exe | Out-String)
           if ($compilerDependencies -match "python") { throw "Unexpected CPython dependency in Hertz compiler" }
       - uses: actions/upload-artifact@v4
         with:
@@ -145,4 +151,4 @@ jobs:
           generate_release_notes: true
           files: dist/*
           body: |
-            Hertz compiler prototype for Linux x86_64 and Windows x86_64. The Rust-native parser and semantic checker are independent of Python. The Cranelift backend supports only the documented subset. Linux native executable linking uses GNU ld and glibc development startup objects; Windows native executable linking uses the MSVC linker and Windows SDK. Both paths must pass the platform smoke tests before publication.
+            Hertz v0.0.4 compiler foundations release for Linux x86_64 and Windows x86_64. The Rust-native Python-syntax parser adapter, typed semantic frontend, verified MIR pipeline and Cranelift backend are independent of Python. The Cranelift backend supports only the documented int/bool executable subset; float values are represented in MIR but are not emitted natively. Linux native executable linking uses GNU ld and glibc development startup objects; Windows native executable linking uses the MSVC linker and Windows SDK. Both paths must pass the platform smoke tests before publication.
