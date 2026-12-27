@@ -267,5 +267,61 @@
     "native_process_entrypoint": "platform startup and exit APIs only",
     "standard_library": false,
     "notes": "Native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.3."
+  },
+  "capability_vocabulary": {
+    "parsed": "Source form is accepted by the pinned grammar/frontend.",
+    "type_checked": "Static semantics accept the construct and establish its Hertz types/constraints.",
+    "lowered": "Typed construct is represented in verified compiler IR and accepted by backend lowering.",
+    "native_executable": "A declared target emits and executes a native artifact for the construct.",
+    "runtime_supported": "Hertz runtime provides required value, memory, error, I/O or scheduling behavior.",
+    "standard_library_supported": "Named API is implemented, documented and passes module conformance tests.",
+    "rule": "A stage never implies a later stage; parser acceptance is not runtime or library compatibility."
+  },
+  "compatibility_dimensions": [
+    "grammar",
+    "static_semantics",
+    "runtime_semantics",
+    "standard_library_and_packages"
+  ],
+  "semantic_deviations": [
+    {
+      "id": "HZ-COMPAT-001",
+      "release": "0.0.3",
+      "feature": "int",
+      "behavior": "signed 64-bit two's-complement wrapping arithmetic",
+      "python_behavior": "arbitrary-precision integers",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-002",
+      "release": "0.0.3",
+      "feature": "bool conditions",
+      "behavior": "strict bool conditions",
+      "python_behavior": "truthiness of arbitrary objects",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-003",
+      "release": "0.0.3",
+      "feature": "native entrypoint",
+      "behavior": "main() -> int with no parameters; return value is process exit code",
+      "python_behavior": "Python module/script execution model",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-004",
+      "release": "0.0.3",
+      "feature": "executable language subset",
+      "behavior": "annotated scalar subset only; unsupported constructs rejected",
+      "python_behavior": "dynamic general-purpose language semantics",
+      "status": "intentional-experimental-deviation"
+    }
+  ],
+  "evolution_policy": {
+    "policy_document": "22-language-compatibility-and-evolution.md",
+    "grammar_update_requires": "reviewed proposal, versioned valid/invalid differential corpus, documented changes, regression tests and release notes",
+    "language_change_requires_rfc": true,
+    "cpython_fallback_permitted": false,
+    "custom_non_python_syntax_permitted": false
   }
 }

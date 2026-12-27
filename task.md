@@ -31,10 +31,10 @@ Rules:
 - [x] Establish `.hz` as the canonical Hertz source extension; current parser also accepts `.py`.
 - [x] Document the no-CPython-fallback and no-C-source-generation direction.
 - [ ] Publish a normative, versioned language specification covering grammar, lexical rules, syntax, semantics and compatibility guarantees.
-- [ ] Define a public feature-support vocabulary: parsed, type-checked, lowered, native-executable, runtime-supported and standard-library-supported.
-- [ ] Define the exact Python grammar reference version for each Hertz release and a policy for updating it.
-- [ ] Publish intentional semantic deviations from Python with rationale, examples and compatibility impact.
-- [ ] Define language evolution, deprecation, breaking-change and long-term support policies.
+- [x] Define a public feature-support vocabulary: parsed, type-checked, lowered, native-executable, runtime-supported and standard-library-supported in `docs/22-language-compatibility-and-evolution.md` and the machine-readable compatibility matrix.
+- [x] Define the exact Python grammar reference version for v0.0.3/v0.0.4 (Python 3.14) and a policy for updating it; future release versions must update the matrix with evidence.
+- [x] Publish known v0.0.3 intentional semantic deviations with identifiers, rationale and compatibility impact; future deviations must follow the same policy.
+- [x] Define pre-1.0 language evolution, deprecation and breaking-change policy; long-term support duration remains undecided until a stable release.
 
 ## 2. v0.0.3 — completed release baseline
 
@@ -102,6 +102,12 @@ The following items are recorded as completed for the published v0.0.3 release. 
 - [x] Add the initial backend-independent MIR data model and structural verifier for blocks, SSA values, branches, calls and returns.
 - [x] Add MIR positive/negative verifier tests and semantic diagnostic boundary regression test.
 - [x] Add CI validation for the exact 50-module standard-library inventory and compatibility-matrix JSON.
+- [x] Publish the feature-support vocabulary and distinguish grammar, static semantics, runtime semantics and library/package compatibility.
+- [x] Pin the current grammar reference to Python 3.14 and document the review/evidence required for future grammar upgrades.
+- [x] Record known v0.0.3 semantic deviations with compatibility identifiers in the machine-readable matrix.
+- [x] Publish language evolution, deprecation and RFC change-control policies for pre-1.0 development.
+- [x] Add contributor workflow, code of conduct, security reporting policy and RFC template/process.
+- [x] Update CI to run inventory validation on Linux and Windows and trigger on the v0.0.4 foundations branch.
 - [ ] Extend syntax diagnostics with multi-error parser recovery, source labels on every semantic diagnostic, precise semantic spans, notes and suggestions.
 - [ ] Lower the existing typed semantic IR into MIR and require MIR verification before native code generation.
 
@@ -319,9 +325,9 @@ The following items are recorded as completed for the published v0.0.3 release. 
 - [ ] Publish a getting-started tutorial and complete first-project walkthrough.
 - [ ] Publish a cohesive language reference and standard-library API reference as features stabilize.
 - [ ] Keep runnable examples for every stable language and library feature.
-- [ ] Define contribution, code review and maintainer responsibilities.
-- [ ] Define an RFC/design proposal process for language and standard-library changes.
-- [ ] Publish code of conduct, security reporting and governance policies.
+- [x] Publish contributor workflow and review requirements in `CONTRIBUTING.md`; named maintainer/owner assignments remain pending.
+- [x] Define an RFC/design proposal process and template under `docs/rfcs/`.
+- [x] Publish `CODE_OF_CONDUCT.md` and `SECURITY.md`; detailed governance/maintainer succession policy remains pending.
 - [ ] Define release cadence, support windows and deprecation policy.
 - [ ] Define HME scope, supported source versions and migration safety guarantees.
 - [ ] Implement HME dry-run, diff preview, backups, rollback and behavior-preservation tests.
@@ -356,8 +362,8 @@ A feature or standard-library module is complete only when all applicable criter
 
 - [x] Keep this checklist at repository root as `task.md`.
 - [x] Keep detailed architecture and design decisions in `docs/` rather than repeating their full contents here.
-- [ ] Link each pending task to its relevant design document, implementation crate/repository, owner and milestone.
-- [ ] Keep `task.md`, `ROADMAP.md`, `docs/compatibility-matrix.json` and release notes consistent.
+- [~] Add canonical architecture, RFC, contribution and security policy links; individual task-to-crate mappings, accountable owners and milestone assignments remain pending.
+- [~] Keep current v0.0.4 foundations, language policy and compatibility matrix aligned; release notes and remaining roadmap sections still require per-feature updates.
 - [x] Add automated inventory validation so CI fails if any of the 50 required standard-library modules is missing or duplicated.
 - [ ] Review and update statuses using implementation and test evidence at every milestone.
 

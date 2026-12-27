@@ -34,3 +34,8 @@ v0.0.3 does not contain a general-purpose Hertz runtime or standard library. The
 ## Compatibility policy
 
 The machine-readable capability record is `compatibility-matrix.json`; the human-readable view is `COMPATIBILITY-MATRIX.md`. No unqualified “Python-compatible” or “full Python 3.14 support” claim is permitted. The current parser dependency is not a Hertz-owned parser and full grammar differential conformance remains future work.
+
+
+## Versioned compatibility and evolution policy
+
+See `22-language-compatibility-and-evolution.md` for the normative capability vocabulary, grammar-version policy, known v0.0.3 semantic deviations, compatibility dimensions, and change-control rules. The machine-readable compatibility matrix carries these classifications for tooling. The current release remains explicitly experimental; this policy does not upgrade the parser adapter into a Hertz-owned frontend or imply full Python conformance.

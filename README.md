@@ -67,3 +67,12 @@ The v0.0.3 release candidate uses a Rust-native parser adapter configured for Py
 Generated Linux executables are native system binaries linked against the host glibc. The Rust-native compiler path does not invoke or link CPython. The release workflow verifies checksums, extracts both platform archives, runs `hertz doctor`, and compiles/executes the sample before publishing. Release status is tracked in `task.md`.
 
 See `docs/19-v0.0.3-release-scope.md`, `docs/compatibility-matrix.json`, `docs/INSTALL.md`, and `docs/18-v0.0.3-subset-semantics.md` for the exact v0.0.3 contract, capabilities, install prerequisites, and limitations. See the remaining `docs/` for longer-term language direction and architecture. The long-term objective is an independent Hertz parser/runtime followed by HME and self-hosting.
+
+
+## Project policies
+
+- [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [Language compatibility and evolution](docs/22-language-compatibility-and-evolution.md)
+- [RFC process](docs/rfcs/README.md)

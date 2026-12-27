@@ -16,6 +16,11 @@ This documentation describes the proposed Hertz language and runtime. It is a re
 11. [Compatibility matrix](COMPATIBILITY-MATRIX.md)
 12. [Proof-of-concept experiments](EXPERIMENTS.md)
 
+13. [Language compatibility and evolution policy](22-language-compatibility-and-evolution.md)
+14. [RFC process](rfcs/README.md)
+
+Repository policies: [Contributing](../CONTRIBUTING.md), [Code of Conduct](../CODE_OF_CONDUCT.md), [Security](../SECURITY.md).
+
 ## Status vocabulary
 - **Implemented:** present in the repository and validated by tests.
 - **Prototype:** experimental implementation, not production-ready.
