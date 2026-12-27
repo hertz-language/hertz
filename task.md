@@ -53,7 +53,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Update architecture decision and semantic subset documentation.
 - [x] Add machine-readable `docs/compatibility-matrix.json` and validate it in CI/release workflows.
 - [x] Distinguish native executable support from general Hertz runtime services in the capability schema.
-- [x] Add Linux and Windows installation instructions.
+- [x] Add Linux and Windows installation instructions with a self-contained source sample (archive does not bundle example files).
 - [x] Align README and human-readable compatibility matrix with the documented implementation scope.
 - [x] Add `CHANGELOG.md` release notes and exact known limitations.
 - [ ] Bump workspace/package version to 0.0.3 after candidate validation.
@@ -113,3 +113,4 @@ These are retained as future work. They must not be represented as implemented o
 | 2026-12-27 | Rewrote language/type/runtime docs to distinguish v0.0.3 prototype from future runtime architecture | `docs/02`, `03`, `04`, `15`, `ROADMAP.md` | Updated |
 | 2026-12-27 | Added CI validation for the JSON capability matrix and latest-commit concurrency | Node JSON parse step; CI concurrency group cancels superseded runs on the same ref | Workflow updated; latest run pending |
 | 2026-12-27 | Separated native execution from general runtime services in the compatibility schema | JSON matrix now has distinct `native_execution`, `runtime_services`, and `standard_library_supported` fields | Updated; CI validation pending |
+| 2026-12-27 | Made installation guide independently usable from the binary archives | Linux shell and Windows PowerShell sample creation, compile and exit-code verification | Updated |

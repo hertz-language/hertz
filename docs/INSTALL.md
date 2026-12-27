@@ -1,6 +1,6 @@
 # Installing Hertz v0.0.3
 
-Hertz v0.0.3 is an experimental native compiler prototype. Download the archive matching the host architecture from the GitHub Releases page. The compiler archive does not bundle a compiler toolchain or a general-purpose Hertz runtime.
+Hertz v0.0.3 is an experimental native compiler prototype. Download the archive matching the host architecture from the GitHub Releases page. The compiler archive contains the CLI executable only; it does not bundle a compiler toolchain or a general-purpose Hertz runtime.
 
 ## Linux x86_64 (Ubuntu)
 
@@ -26,13 +26,35 @@ Ensure `$HOME/.local/bin` is on `PATH`, then verify:
 ```bash
 hertz version
 hertz doctor
-hertz parse examples/hello.hz
-hertz check examples/hello.hz
-hertz compile examples/hello.hz
-hertz run examples/hello.hz
 ```
 
-`hertz doctor` checks the GNU linker, glibc startup objects and dynamic loader. Hertz does not require Python, Rust, GCC or Clang for this compilation path.
+Create a source file (the archive does not include project examples):
+
+```bash
+cat > main.hz <<'HERTZ'
+def add(left: int, right: int) -> int:
+    return left + right
+
+
+def main() -> int:
+    answer: int = add(19, 23)
+    return answer
+HERTZ
+```
+
+Compile and run:
+
+```bash
+hertz parse main.hz
+hertz check main.hz
+hertz compile main.hz
+hertz run main.hz
+status=$?
+echo "Hertz program exit code: $status"
+test "$status" -eq 42
+```
+
+`hertz doctor` checks GNU `ld`, glibc startup objects and the dynamic loader. Hertz does not require Python, Rust, GCC or Clang for this compilation path.
 
 ## Windows x86_64
 
@@ -40,16 +62,39 @@ Install Visual Studio Build Tools with the C++ build tools and Windows 10/11 SDK
 
 1. Download and extract `hertz-windows-x86_64.zip`.
 2. Put the extracted `hertz.exe` directory on `PATH`.
-3. Open a Developer PowerShell or a shell where the MSVC linker and Windows SDK are available.
-4. Run:
+3. Open a Developer PowerShell for Visual Studio (or another shell where `link.exe` and the Windows SDK are available).
+4. Verify the toolchain:
 
 ```powershell
 hertz version
 hertz doctor
-hertz parse examples/hello.hz
-hertz check examples/hello.hz
-hertz compile examples/hello.hz
-hertz run examples/hello.hz
+```
+
+Create `main.hz`:
+
+```powershell
+@'
+def add(left: int, right: int) -> int:
+    return left + right
+
+
+def main() -> int:
+    answer: int = add(19, 23)
+    return answer
+'@ | Set-Content -Encoding utf8 main.hz
+```
+
+Compile and run:
+
+```powershell
+hertz parse main.hz
+hertz check main.hz
+hertz compile main.hz
+$PSNativeCommandUseErrorActionPreference = $false
+hertz run main.hz
+$programExitCode = $LASTEXITCODE
+Write-Host "Hertz program exit code: $programExitCode"
+if ($programExitCode -ne 42) { throw "Unexpected Hertz program exit code" }
 ```
 
 ## Current language boundary
