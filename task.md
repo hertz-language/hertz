@@ -130,7 +130,7 @@
 - [ ] Implement `hertz doc` for source/API documentation.
 - [ ] Implement `hertz repl` only if runtime semantics are ready.
 - [ ] Implement `hertz lsp` with diagnostics, completion, hover, definition, references, and rename for supported language constructs.
-- [ ] Implement `hertz doctor` to diagnose installation and target toolchains.
+- [x] Implement `hertz doctor` to diagnose Linux linker/CRT/dynamic-loader and Windows MSVC linker/SDK prerequisites.
 - [ ] Add VS Code extension integration and verify Python syntax highlighting is not confused with Python execution.
 
 ## 10. CLI and distribution — RELEASE BLOCKER
@@ -199,6 +199,7 @@
 | 2026-12-27 | Implemented Windows native entrypoint wrapper and MSVC linker integration | Cranelift emits `mainCRTStartup` calling `main()` then `ExitProcess`; `hertz-linker` discovers `kernel32.lib` and invokes `link.exe`; Windows CI uses MSVC dev environment | Cross-target compile/lint passed; hosted Windows link/run test pending |
 | 2026-12-27 | Enabled CI push validation on the v0.0.3 development branch | `.github/workflows/ci.yml` includes `feat/v0.0.3-rust-native-toolchain` | Hosted Linux/Windows run pending |
 | 2026-12-27 | Specified current executable-subset semantics | `docs/18-v0.0.3-subset-semantics.md` defines integer wrapping, bool conditions, scalar comparisons, evaluation order and `main() -> int` entrypoint | Documented; broader runtime semantics remain pending |
+| 2026-12-27 | Added `hertz doctor` linker prerequisite diagnostics | Linux test validates GNU ld, glibc CRT and dynamic loader; Windows test validates MSVC linker and kernel32 import library | Linux verified locally; Windows test included in hosted CI |
 | 2026-12-27 | Added Linux executable dependency check to CI/release smoke tests | `ldd` rejects any generated executable with a Python dependency | Workflow updated; hosted runner result pending |
 | 2026-12-27 | Expanded parser/check no-Python-path tests to Windows CI | CLI integration tests no longer Unix-gated | Local Linux pass; Windows runner pending |
 | 2026-12-27 | Connected Rust parser, semantic checker and Cranelift object emitter through `hertz object` | End-to-end source-to-object test and CLI test with empty PATH and no `CC` | Passed locally on Linux; Windows CI pending |

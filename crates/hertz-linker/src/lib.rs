@@ -44,6 +44,83 @@ impl From<std::io::Error> for LinkError {
     }
 }
 
+/// Validate the host native-linker prerequisites and return a diagnostic summary.
+///
+/// # Errors
+/// Returns an error if the platform linker, CRT objects, dynamic loader or SDK
+/// import library required by the current target cannot be located.
+pub fn check_environment() -> Result<String, LinkError> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let linker = std::env::var_os("HERTZ_LD").unwrap_or_else(|| "ld".into());
+        let version = Command::new(&linker)
+            .arg("--version")
+            .output()
+            .map_err(|error| LinkError::ToolUnavailable(format!("cannot start GNU ld: {error}")))?;
+        if !version.status.success() {
+            return Err(LinkError::ToolUnavailable(
+                "GNU ld did not report a usable version".into(),
+            ));
+        }
+        let crt_dir = [
+            PathBuf::from("/usr/lib/x86_64-linux-gnu"),
+            PathBuf::from("/usr/lib64"),
+            PathBuf::from("/usr/lib"),
+        ]
+        .into_iter()
+        .find(|directory| {
+            directory.join("Scrt1.o").is_file()
+                && directory.join("crti.o").is_file()
+                && directory.join("crtn.o").is_file()
+                && directory.join("libc.so").is_file()
+        })
+        .ok_or_else(|| {
+            LinkError::ToolUnavailable(
+                "glibc development startup objects not found; install binutils and libc6-dev"
+                    .into(),
+            )
+        })?;
+        let loader = [
+            PathBuf::from("/lib64/ld-linux-x86-64.so.2"),
+            PathBuf::from("/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            LinkError::ToolUnavailable("glibc x86_64 dynamic loader not found".into())
+        })?;
+        Ok(format!(
+            "Linux x86_64 linker ready\nGNU ld: {}\nglibc CRT: {}\nDynamic loader: {}",
+            linker.to_string_lossy(),
+            crt_dir.display(),
+            loader.display()
+        ))
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        let linker = std::env::var_os("HERTZ_LINKER").unwrap_or_else(|| "link.exe".into());
+        Command::new(&linker).arg("/?").output().map_err(|error| {
+            LinkError::ToolUnavailable(format!("cannot start MSVC linker: {error}"))
+        })?;
+        let kernel32 = find_kernel32_import_library()?;
+        Ok(format!(
+            "Windows x86_64 linker ready\nMSVC linker: {}\nWindows SDK import library: {}",
+            linker.to_string_lossy(),
+            kernel32.display()
+        ))
+    }
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
+    {
+        Err(LinkError::UnsupportedTarget {
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+        })
+    }
+}
+
 /// Link a Hertz object into a native executable using the host platform linker.
 ///
 /// # Errors
@@ -245,6 +322,22 @@ mod tests {
         all(target_os = "windows", target_arch = "x86_64")
     ))]
     use std::process::Command;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn reports_linux_linker_environment() {
+        let summary = super::check_environment().expect("Linux linker environment");
+        assert!(summary.contains("GNU ld"));
+        assert!(summary.contains("glibc CRT"));
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    #[test]
+    fn reports_windows_linker_environment() {
+        let summary = super::check_environment().expect("Windows linker environment");
+        assert!(summary.contains("MSVC linker"));
+        assert!(summary.contains("kernel32.lib"));
+    }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]

@@ -91,6 +91,7 @@ fn usage() {
     println!("  hertz compile <file.py|file.hz>  Compile and link a native executable");
     println!("  hertz run <file.py|file.hz>      Compile, link and execute a native program");
     println!("  hertz version");
+    println!("  hertz doctor");
     println!("  hertz status");
 }
 
@@ -102,6 +103,16 @@ fn main() -> ExitCode {
             println!("hertz {VERSION}");
             ExitCode::SUCCESS
         }
+        Some("doctor") => match hertz_linker::check_environment() {
+            Ok(summary) => {
+                println!("{summary}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("hertz doctor: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Some("status") => {
             println!("Hertz {VERSION}");
             println!("Parser: Rust-native Python grammar parser");

@@ -49,6 +49,7 @@ The current development branch uses a Rust-native parser adapter configured for 
 - `hertz compile file.hz` emits `file.hertz-bin` through the Rust-native Cranelift + GNU ld path on Linux x86_64.
 - `hertz run file.hz` compiles and executes that native artifact; the Hertz process returns the program's exit code. The sample returns `42`, so check it with `echo $?` in a shell.
 - Windows native executable linking uses the MSVC linker and Windows SDK; the hosted Windows CI/release matrix is configured to verify this path.
+- `hertz doctor` verifies the host linker, CRT and platform SDK prerequisites.
 - `hertz status` shows the compiler/runtime boundary.
 
 ## Compatibility boundaries

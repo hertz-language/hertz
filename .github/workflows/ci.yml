@@ -39,6 +39,7 @@ jobs:
       - name: Rust-native frontend smoke test (Linux)
         if: runner.os == 'Linux'
         run: |
+          ./target/${{ matrix.target }}/release/hertz doctor
           ./target/${{ matrix.target }}/release/hertz parse examples/hello.hz
           ./target/${{ matrix.target }}/release/hertz check examples/hello.hz
           set +e
@@ -54,6 +55,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          & "./target/${{ matrix.target }}/release/hertz.exe" doctor
           & "./target/${{ matrix.target }}/release/hertz.exe" parse examples/hello.hz
           & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
           & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz
