@@ -35,9 +35,8 @@ fn invoke_frontend(args: &[String]) -> Result<i32, String> {
 fn usage() {
     println!("Hertz {VERSION} — Python-syntax native compiler prototype");
     println!("Usage:");
-    println!(
-        "  hertz check <file.py|file.hz>    Parse Python 3.14 grammar and validate supported subset"
-    );
+    println!("  hertz parse <file.py|file.hz>    Parse complete Python 3.14 grammar");
+    println!("  hertz check <file.py|file.hz>    Parse and statically check supported semantics");
     println!("  hertz compile <file.py|file.hz>  Produce a standalone native executable");
     println!("  hertz run <file.py|file.hz>      Compile, then execute the native artifact");
     println!("  hertz version");
@@ -54,13 +53,14 @@ fn main() -> ExitCode {
         Some("status") => {
             println!("Hertz {VERSION}");
             println!("Frontend: Python 3.14 AST parser (compiler-time dependency)");
+            println!("Grammar mode: full selected Python 3.14 grammar parsing");
             println!("Native runtime: standalone generated executable; CPython not linked");
             println!(
                 "Static compiler: supported subset only; unsupported constructs are diagnosed"
             );
             ExitCode::SUCCESS
         }
-        Some("check" | "compile" | "run") => {
+        Some("parse" | "check" | "compile" | "run") => {
             if args.len() < 2 {
                 eprintln!("error: missing source file");
                 usage();

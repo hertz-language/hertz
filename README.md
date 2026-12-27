@@ -12,6 +12,7 @@ Requirements: Rust, Python 3.14 (compiler-time parser), and a C11 compiler (`cc`
 
 ```bash
 cargo build --release
+./target/release/hertz parse examples/hello.hz
 ./target/release/hertz check examples/hello.hz
 ./target/release/hertz compile examples/hello.hz
 ./examples/hello.hertz-bin
@@ -34,7 +35,8 @@ The frontend parses using Python 3.14 grammar. The current native subset support
 
 ## Commands
 
-- `hertz check file.hz` parses Python 3.14 syntax and checks the supported Hertz subset.
+- `hertz parse file.hz` parses the selected Python 3.14 grammar without claiming executable support.
+- `hertz check file.hz` parses and checks the currently supported Hertz static semantics.
 - `hertz compile file.hz` emits `file.hertz-bin` as a native executable.
 - `hertz run file.hz` compiles and executes that native artifact.
 - `hertz status` shows the compiler/runtime boundary.

@@ -73,3 +73,56 @@ fn reports_python_syntax_error_with_location() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("syntax error"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn parser_accepts_broad_python_314_syntax_surface() {
+    let source = r#"
+from __future__ import annotations
+import asyncio
+
+@decorator(argument=True)
+class Example(Base):
+    class_value: dict[str, int] = {"one": 1}
+
+    def __init__(self, value: int = 0, *args: object, **kwargs: object) -> None:
+        self.value = value
+
+    async def compute(self, values: list[int]) -> int:
+        await asyncio.sleep(0)
+        return sum(x async for x in values) if False else self.value
+
+    def comprehensions(self, values: list[int]) -> object:
+        return ([x * x for x in values if x > 0], {x: str(x) for x in values}, {x for x in values})
+
+match Example():
+    case Example(value=0):
+        result = "zero"
+    case Example(value=value) if value > 0:
+        result = f"value={value!r}"
+    case _:
+        result = None
+
+try:
+    with manager() as resource:
+        resource.run()
+except* Exception as group:
+    raise group
+finally:
+    pass
+
+async def pipeline():
+    async with manager():
+        async for item in source():
+            yield item
+
+x = (lambda a, /, b=1, *, c=2: a + b + c)(1)
+"#;
+    let (output, dir) = run_source(source, "parse");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("syntax parsed"));
+    fs::remove_dir_all(dir).unwrap();
+}

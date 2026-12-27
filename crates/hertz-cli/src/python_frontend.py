@@ -259,6 +259,10 @@ def compile_source(source_path: Path, mode: str) -> int:
     except OSError as exc: raise HertzError(str(exc)) from exc
     try: tree = ast.parse(source, filename=str(source_path), feature_version=(3, 14), type_comments=True)
     except SyntaxError as exc: raise HertzError(f"{exc.lineno}:{exc.offset}: syntax error: {exc.msg}") from exc
+    if mode == "parse":
+        node_types = sorted({type(node).__name__ for node in ast.walk(tree)})
+        print(f"OK: Python 3.14 syntax parsed; {len(node_types)} AST node kinds present.")
+        return 0
     analyzer = Analyzer(); analyzer.visit(tree)
     if analyzer.errors:
         print("\n".join(analyzer.errors), file=sys.stderr); return 1
@@ -324,7 +328,7 @@ def compile_source(source_path: Path, mode: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="hertz")
-    parser.add_argument("command", choices=("check", "compile", "run"))
+    parser.add_argument("command", choices=("parse", "check", "compile", "run"))
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
     try: return compile_source(args.source, args.command)
