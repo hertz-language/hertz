@@ -1,47 +1,55 @@
 # Hertz
 
-Hertz is an experimental statically typed, Python-oriented language project. The first executable prototype provides an indentation-aware `.hz` frontend and an independent Rust interpreter.
+**Python syntax. Native execution. Independent runtime.**
 
-> **Status: prototype 0.0.1.** The current CLI parses and executes a documented subset of `.hz`; it does not yet generate native machine code. It is not a production language or a general Python compiler.
+Hertz is an experimental statically checked, native-compilation language project. Hertz source uses Python 3.14 grammar and `.hz` files. The v0.0.1 bootstrap compiler parses source with Python's standard-library AST frontend, checks a documented typed scalar subset, emits C, and invokes a system C compiler to produce a standalone native executable.
 
-## Implemented subset
+> **Status: experimental v0.0.1.** Python grammar parsing is broad; executable semantic support is limited. This release is not a drop-in Python implementation, does not execute arbitrary Python programs, and does not yet contain a self-hosted parser, LLVM/Cranelift backend, or general-purpose Hertz runtime.
 
-- Indentation-based `fn` declarations and `main` entry point.
-- Typed parameters and locals: `i32`, `i64`, `bool`, `str`, `None`.
-- Integer arithmetic and comparisons, boolean equality, string concatenation.
-- Function calls, `print`, `return`, `if/else` and `while`.
-- Checked integer overflow, `i32` bounds, division-by-zero, recursion and loop limits.
-- Syntax validation and source-positioned diagnostics.
+## Quick start
 
-## Example
+Requirements: Rust, Python 3.14 (compiler-time parser), and a C11 compiler (`cc`, GCC or Clang).
 
-```hertz
-fn main() -> i32:
-    let answer: i32 = add(19, 23)
-    print("The answer is")
-    print(answer)
-    return 0
+```bash
+cargo build --release
+./target/release/hertz check examples/hello.hz
+./target/release/hertz compile examples/hello.hz
+./examples/hello.hertz-bin
+./target/release/hertz run examples/hello.hz
+```
 
-fn add(left: i32, right: i32) -> i32:
+## Python syntax
+
+```python
+def add(left: int, right: int) -> int:
     return left + right
+
+
+def main() -> None:
+    answer: int = add(19, 23)
+    print(str(answer))
 ```
 
-Run it:
+The frontend parses using Python 3.14 grammar. The current native subset supports annotated functions with scalar `int`, `float`, `bool`, `str`, and `None` types; local annotated assignments; assignments; returns; calls to defined functions; scalar arithmetic; comparisons; boolean expressions; `if`, `while`, `pass`, and a constrained `print`/conversion builtin set. Unsupported constructs receive diagnostics.
 
-```sh
-cargo run -- run examples/hello.hz
-cargo run -- check examples/hello.hz
-cargo test --workspace --all-features
-```
+## Commands
 
-## Explicit non-goals of this prototype
+- `hertz check file.hz` parses Python 3.14 syntax and checks the supported Hertz subset.
+- `hertz compile file.hz` emits `file.hertz-bin` as a native executable.
+- `hertz run file.hz` compiles and executes that native artifact.
+- `hertz status` shows the compiler/runtime boundary.
 
-Native code generation, optimization IR, standalone native executables, modules/imports, classes, generics, async, Python frontend, package manager, formatter, LSP, debugger, HME and ecosystem runtime adapters are not implemented. The interpreter is a stepping stone for executable language semantics, not evidence that those features exist.
+## Compatibility boundaries
 
-## Runtime policy
+- Python grammar parsing is not Python semantic compatibility.
+- Imports and package resolution are not implemented in this release.
+- Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
+- `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
+- The compile-time frontend requires Python 3.14, but generated executables do not embed, link, bundle, or invoke CPython.
+- The initial backend is a bootstrap C11 code generator, not the final native backend architecture.
 
-Hertz executables must not embed, link, bundle, invoke, or fall back to CPython. The current Rust interpreter follows that policy.
+## Runtime independence check
 
-## Specification
+Generated executables are native system binaries. CI executes a native smoke test and checks linked libraries for CPython dependencies. This does not imply the compiler frontend itself is Python-free.
 
-See `docs/02-language-specification.md` and `docs/03-type-system.md`. The implemented subset below is normative for this prototype; broader proposals remain future work.
+See `docs/` for the language direction, type system, compiler design, runtime design, migration model and conformance strategy. The long-term objective is an independent Hertz parser/runtime followed by HME and self-hosting.

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/hertz-cli"]
+default-members = ["crates/hertz-cli"]
 
 [workspace.package]
 version = "0.0.1"

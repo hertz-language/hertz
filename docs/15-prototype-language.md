@@ -1,55 +1,30 @@
-# Hertz prototype language 0.0.1
+# Hertz v0.0.1 bootstrap implementation status
 
-This document describes the implemented subset, not the full product proposal.
+## Syntax
 
-## Source and formatting
+Source uses Python 3.14 grammar and `.hz` extension. The frontend invokes Python's `ast.parse(..., feature_version=(3, 14))`. It can recognize syntax across the selected Python grammar before Hertz semantic checks run.
 
-Source files use `.hz`. Blocks use four spaces per indentation level; tabs are rejected. Blank lines and `#` comments are accepted. Statements are line-oriented.
+## Executable subset
 
-## Functions
+The bootstrap native backend currently supports annotated top-level functions; scalar types `int`, `float`, `bool`, `str`, `None`; annotated local declarations; assignment to declared locals; returns; defined function calls; scalar arithmetic; simple comparisons; boolean `and`/`or` on bool values; `if`/`else`; `while`; `pass`; and constrained `print`, `str`, `int`, `float`, `bool` builtins.
 
-```hertz
-fn add(a: i32, b: i32) -> i32:
-    return a + b
+The compiler rejects unsupported constructs rather than delegating execution to Python. Examples include imports, module-level executable statements, classes, collection values, for loops, comprehensions, generators, exceptions, decorators, default/keyword-only arguments, async, reflection, metaclasses, and dynamic code execution.
 
-fn main() -> i32:
-    print(add(2, 3))
-    return 0
-```
+## Toolchain
 
-`main` is required and takes no parameters. Return types may be `i32`, `i64`, `bool`, `str`, `None` or `unit`; omitted return type means `None`. Parameters require explicit types.
+- Rust CLI: command-line interface and process orchestration.
+- Python 3.14 AST: compile-time grammar/parser dependency for this bootstrap.
+- C11 source generation: temporary native backend.
+- System C compiler: produces standalone executable.
 
-## Statements
+Generated executables do not require Python or link against CPython. They still depend on the platform C runtime and are not yet backed by the final Hertz runtime.
 
-```hertz
-let count: i32 = 0
-count = count + 1
-print(count)
-if count == 1:
-    print("one")
-else:
-    print("many")
-while count < 3:
-    count = count + 1
-return 0
-```
+## Commands
 
-Locals require explicit types. Re-declaration in the same function environment is rejected. Assignment requires an existing local and preserves its type.
+- `hertz check file.hz`
+- `hertz compile file.hz`
+- `hertz run file.hz`
 
-## Expressions and types
+## Release caveat
 
-Integer literals are signed 64-bit values; assigning to `i32` checks range. Arithmetic supports `+ - * / %`; comparisons support `== != < <= > >=`. Boolean equality and string concatenation with `+` are supported. Strings support single/double quotes and basic escapes (`\\n`, `\\t`, `\\\\`, escaped quote).
-
-There are no implicit string/boolean conversions. Overflow and division by zero are runtime errors. Conditions must be boolean. Functions are call-by-value and recursion is limited to 128 active calls; loops are limited to one million iterations per loop execution.
-
-## CLI
-
-- `hertz check file.hz`: lexes and parses and checks the required `main` declaration.
-- `hertz run file.hz`: interprets the program.
-- `hertz status`: reports implementation boundaries.
-
-Type checks currently occur when declarations, assignments, arguments and return values execute. This release does not contain a complete ahead-of-time static type checker; consequently a type error in an unexecuted branch may not be detected by `check`.
-
-## Unsupported constructs
-
-Imports, modules, classes, collections, floats, unary operators other than numeric negation, logical operators, `for`, exceptions, closures, async, macros and Python source are unsupported.
+This is an executable proof-of-concept for a restricted statically typed subset, not a full Python compiler or fully compatible Python runtime. The 0.0.1 tag remains the original repository bootstrap; these changes should ship under a new patch version after review and CI.

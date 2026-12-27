@@ -10,11 +10,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo fmt --all -- --check
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install native compiler
+        run: sudo apt-get update && sudo apt-get install -y build-essential
+      - name: Verify frontend and formatting
+        run: |
+          python -m py_compile crates/hertz-cli/src/python_frontend.py
+          cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo build --workspace --release
-      - name: Package prototype CLI
+      - name: Build native smoke artifact
+        run: |
+          ./target/release/hertz run examples/hello.hz
+          ldd examples/hello.hertz-bin
+          if ldd examples/hello.hertz-bin | grep -qi python; then echo 'Unexpected CPython dependency'; exit 1; fi
+      - name: Package Hertz CLI
         run: |
           mkdir -p dist
           cp target/release/hertz dist/hertz-linux-x86_64
@@ -26,4 +39,4 @@ jobs:
           files: |
             dist/hertz-linux-x86_64.tar.gz
             dist/SHA256SUMS
-          body: "Experimental specification/prototype only. This artifact is a status CLI, not a compiler, runtime, or migration tool."
+          body: "Experimental v0.x compiler prototype. Python 3.14 grammar frontend with a limited statically checked native subset. Not a full Python-compatible implementation."

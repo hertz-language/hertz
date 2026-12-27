@@ -1,24 +1,25 @@
 # 10 — Decision log
 
-## Accepted product constraints
+## Accepted decisions
 
-- D-001: Hertz is statically typed and AOT-oriented. The initial release does not claim a functioning native compiler.
-- D-002: Independent runtime; no CPython embedding, linking, bundling, invocation or fallback. This supersedes earlier research notes proposing embedded CPython.
-- D-003: .hz is the native source extension, pending ecosystem and naming review.
-- D-004: .py frontend is a documented typed subset, not arbitrary Python compatibility.
-- D-005: CPython extensions do not load directly. CPython-independent native libraries may be wrapped through the Hertz Native Extension ABI.
-- D-006: LLVM is the initial backend candidate, not a final commitment.
-- D-007: HME is a first-class migration tool for dependency and dynamic-feature analysis.
+- D-001: Hertz is statically checked and ahead-of-time/native-execution oriented.
+- D-002: Generated Hertz executables must not embed, link, bundle, invoke, or fall back to CPython.
+- D-003: `.hz` is canonical Hertz source; `.py` is a Python migration/input format.
+- D-004: Hertz source follows Python 3.14 grammar and Python syntax. Proprietary `fn`/`let` syntax is not part of the language.
+- D-005: Full grammar parsing and native executable semantic support are separate capabilities.
+- D-006: Unsupported constructs must produce diagnostics, never silent fallback.
+- D-007: The initial bootstrap uses Python 3.14 AST at compile time and a C11 code-generation backend. This is temporary, not the final compiler architecture.
+- D-008: CPython extensions do not load directly. CPython-independent native libraries may be bound through a future Hertz ABI.
+- D-009: Python `int` semantics are arbitrary precision; fixed-width native integer representations must not be claimed as equivalent.
+- D-010: The Migration Engine is a first-class product requirement.
 
 ## Open decisions
 
-1. Exact grammar and Python subset.
-2. Integer widths, overflow and numeric semantics.
-3. Ownership, lifetime and memory management.
-4. Object model and class semantics.
-5. Exception model and stack traces.
-6. Async and concurrency model.
-7. Module/package format and dependency resolution.
-8. Native Extension ABI versioning and safety.
-9. Supported platforms and cross-compilation.
-10. License, governance and trademark review.
+1. Final independent Hertz parser and grammar conformance implementation.
+2. Arbitrary-precision integer representation and overflow semantics.
+3. Ownership, lifetime, allocation and garbage-collection strategy.
+4. Class/object model and exception semantics.
+5. Module/package format and dependency resolution.
+6. Native Extension ABI stability and safety.
+7. Production backend choice after LLVM/Cranelift benchmarking.
+8. Supported platforms and cross-compilation.
