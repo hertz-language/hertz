@@ -71,11 +71,6 @@ fn build_native(source_path: &Path) -> Result<PathBuf, String> {
 }
 
 fn link_object_file(object_path: &Path) -> Result<PathBuf, String> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        return Err(
-            "native executable linking is currently implemented only for Linux x86_64".into(),
-        );
-    }
     let object_path = fs::canonicalize(object_path)
         .map_err(|error| format!("cannot resolve object path: {error}"))?;
     let executable_path = object_path.with_extension(if cfg!(windows) { "exe" } else { "" });
@@ -92,12 +87,8 @@ fn usage() {
         "  hertz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
     );
     println!("  hertz object <file.py|file.hz>   Produce a native object file with Cranelift");
-    println!(
-        "  hertz link <file.o>              Link a Hertz object into an executable (Linux x86_64)"
-    );
-    println!(
-        "  hertz compile <file.py|file.hz>  Compile and link a native executable (Linux x86_64)"
-    );
+    println!("  hertz link <file.o|file.obj>     Link a Hertz object into a native executable");
+    println!("  hertz compile <file.py|file.hz>  Compile and link a native executable");
     println!("  hertz run <file.py|file.hz>      Compile, link and execute a native program");
     println!("  hertz version");
     println!("  hertz status");

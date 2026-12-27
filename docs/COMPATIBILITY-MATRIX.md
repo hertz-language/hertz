@@ -33,6 +33,8 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 | Cranelift object prototype / `hertz object` | No | No for object emission | Source-to-object end-to-end unit and CLI tests |
 | Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified; Windows hosted link/run and clean-machine installation pending |
 
+See `docs/18-v0.0.3-subset-semantics.md` for the current integer, boolean, float, string, evaluation-order and entrypoint contract.
+
 ## Python ecosystem package matrix
 
 No third-party Python package is considered compatible or executable through Hertz merely because its syntax parses. Package support requires exact package versions, platform evidence, import and API tests, runtime/ABI analysis and a recorded result.

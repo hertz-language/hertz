@@ -23,7 +23,7 @@
 - [x] Specify the exact Python syntax version targeted by Hertz v0.0.3: Python 3.14 grammar.
 - [ ] Separate syntax compatibility, static typing, runtime semantics, standard-library coverage, and backend lowering in all docs and reports.
 - [ ] Specify Hertz-specific static typing rules; no implicit `Any`/dynamic escape hatch.
-- [ ] Specify integer width/overflow, float behavior, string representation, truthiness, equality, evaluation order, exceptions, iteration, memory ownership, and concurrency semantics.
+- [-] Specify executable-subset integer width/overflow, float/string representation, strict boolean conditions, scalar comparisons, evaluation order and entrypoint semantics in `docs/18-v0.0.3-subset-semantics.md`; exceptions, iteration, memory ownership and concurrency remain out of current scope.
 - [ ] Define compiler pipeline and crate boundaries.
 - [ ] Define source spans and structured diagnostic schema.
 - [-] Define typed HIR and backend-independent MIR contracts: an initial typed semantic IR exists; a verified MIR contract remains pending.
@@ -198,6 +198,7 @@
 | 2026-12-27 | Cross-checked Windows MSVC target compilation and linting | `cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings` | Passed |
 | 2026-12-27 | Implemented Windows native entrypoint wrapper and MSVC linker integration | Cranelift emits `mainCRTStartup` calling `main()` then `ExitProcess`; `hertz-linker` discovers `kernel32.lib` and invokes `link.exe`; Windows CI uses MSVC dev environment | Cross-target compile/lint passed; hosted Windows link/run test pending |
 | 2026-12-27 | Enabled CI push validation on the v0.0.3 development branch | `.github/workflows/ci.yml` includes `feat/v0.0.3-rust-native-toolchain` | Hosted Linux/Windows run pending |
+| 2026-12-27 | Specified current executable-subset semantics | `docs/18-v0.0.3-subset-semantics.md` defines integer wrapping, bool conditions, scalar comparisons, evaluation order and `main() -> int` entrypoint | Documented; broader runtime semantics remain pending |
 | 2026-12-27 | Added Linux executable dependency check to CI/release smoke tests | `ldd` rejects any generated executable with a Python dependency | Workflow updated; hosted runner result pending |
 | 2026-12-27 | Expanded parser/check no-Python-path tests to Windows CI | CLI integration tests no longer Unix-gated | Local Linux pass; Windows runner pending |
 | 2026-12-27 | Connected Rust parser, semantic checker and Cranelift object emitter through `hertz object` | End-to-end source-to-object test and CLI test with empty PATH and no `CC` | Passed locally on Linux; Windows CI pending |

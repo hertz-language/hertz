@@ -56,7 +56,7 @@ The current development branch uses a Rust-native parser adapter configured for 
 - Python grammar parsing is not Python semantic compatibility.
 - Imports and package resolution are not implemented in this release.
 - Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
-- `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
+- `int` currently uses signed 64-bit two's-complement wrapping arithmetic, not Python's arbitrary-precision integer semantics. See `docs/18-v0.0.3-subset-semantics.md` for exact executable-subset rules.
 - `hertz parse`, `check`, `object`, `compile` and `run` use Rust-native frontend and backend stages on Linux x86_64. The supported executable subset is intentionally narrow; unsupported syntax receives diagnostics rather than falling back to Python or C.
 - Linux executable linking uses GNU `ld` and glibc startup objects; Windows uses `link.exe` and `kernel32.lib`. Neither path generates C source or invokes a C compiler for Hertz programs.
 - Generated executables do not embed, link, bundle, or invoke CPython.
