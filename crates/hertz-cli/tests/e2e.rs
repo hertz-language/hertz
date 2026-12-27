@@ -135,3 +135,57 @@ x = (lambda a, /, b=1, *, c=2: a + b + c)(1)
     assert!(String::from_utf8_lossy(&output.stdout).contains("syntax parsed"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn rust_native_parse_does_not_require_python_on_path() {
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(
+        &path,
+        "def main() -> None:\n    print('Hertz parser is independent')\n",
+    )
+    .unwrap();
+
+    let output = Command::new(hertz())
+        .arg("parse")
+        .arg(&path)
+        .env("PATH", "")
+        .env_remove("HERTZ_PYTHON")
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Rust-native"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rust_native_check_does_not_require_python_on_path() {
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(
+        &path,
+        "def add(a: int, b: int) -> int:\n    return a + b\n\ndef main() -> None:\n    result: int = add(20, 22)\n    print(str(result))\n",
+    )
+    .unwrap();
+
+    let output = Command::new(hertz())
+        .arg("check")
+        .arg(&path)
+        .env("PATH", "")
+        .env_remove("HERTZ_PYTHON")
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Rust-native semantic check passed"));
+    fs::remove_dir_all(dir).unwrap();
+}

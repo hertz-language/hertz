@@ -1,0 +1,900 @@
+//! Strict static type checker over the compiler's typed-front-end IR.
+//!
+//! The AST-to-HIR lowering pass is intentionally separate. This crate rejects
+//! unsupported or unresolved types instead of silently introducing `Any`.
+
+use hertz_types::Type;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Module {
+    pub functions: Vec<Function>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub parameters: Vec<Parameter>,
+    pub returns: Type,
+    pub body: Vec<Statement>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub ty: Type,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Statement {
+    Let {
+        name: String,
+        annotation: Type,
+        value: Expression,
+    },
+    Assign {
+        name: String,
+        value: Expression,
+    },
+    Return(Option<Expression>),
+    Expression(Expression),
+    If {
+        condition: Expression,
+        then_body: Vec<Statement>,
+        else_body: Vec<Statement>,
+    },
+    While {
+        condition: Expression,
+        body: Vec<Statement>,
+    },
+    Pass,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Expression {
+    None,
+    Bool(bool),
+    Int(i64),
+    Float,
+    Str(String),
+    Name(String),
+    Binary {
+        op: BinaryOperator,
+        left: Box<Self>,
+        right: Box<Self>,
+    },
+    Unary {
+        op: UnaryOperator,
+        value: Box<Self>,
+    },
+    Compare {
+        op: Comparison,
+        left: Box<Self>,
+        right: Box<Self>,
+    },
+    Boolean {
+        op: BooleanOperator,
+        values: Vec<Self>,
+    },
+    Call {
+        function: String,
+        arguments: Vec<Self>,
+    },
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BinaryOperator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    FloorDivide,
+    Modulo,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UnaryOperator {
+    Positive,
+    Negative,
+    Not,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Comparison {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BooleanOperator {
+    And,
+    Or,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Diagnostic {
+    pub function: String,
+    pub message: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CheckedModule {
+    pub functions: BTreeMap<String, FunctionSignature>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FunctionSignature {
+    pub parameters: Vec<Type>,
+    pub returns: Type,
+}
+
+/// Type-check a module, including function calls, assignments and branch joins.
+///
+/// # Errors
+/// Returns all static type and name-resolution diagnostics. A module is only
+/// accepted when every checked expression has a resolved Hertz type.
+pub fn check_module(module: &Module) -> Result<CheckedModule, Vec<Diagnostic>> {
+    let mut diagnostics = Vec::new();
+    let mut signatures = BTreeMap::new();
+    for function in &module.functions {
+        if signatures.contains_key(&function.name) {
+            diagnostics.push(Diagnostic {
+                function: function.name.clone(),
+                message: "duplicate function declaration".into(),
+            });
+            continue;
+        }
+        let mut names = BTreeSet::new();
+        for parameter in &function.parameters {
+            if !names.insert(&parameter.name) {
+                diagnostics.push(Diagnostic {
+                    function: function.name.clone(),
+                    message: format!("duplicate parameter '{}'", parameter.name),
+                });
+            }
+        }
+        signatures.insert(
+            function.name.clone(),
+            FunctionSignature {
+                parameters: function.parameters.iter().map(|p| p.ty.clone()).collect(),
+                returns: function.returns.clone(),
+            },
+        );
+    }
+
+    for function in &module.functions {
+        let mut checker = FunctionChecker {
+            function: &function.name,
+            expected_return: &function.returns,
+            signatures: &signatures,
+            diagnostics: &mut diagnostics,
+            scopes: vec![
+                function
+                    .parameters
+                    .iter()
+                    .map(|p| (p.name.clone(), p.ty.clone()))
+                    .collect(),
+            ],
+            saw_return: false,
+        };
+        checker.check_block(&function.body);
+        if function.returns != Type::None && !checker.saw_return {
+            checker.error(format!(
+                "function declares return type {} but has no return statement",
+                function.returns
+            ));
+        }
+    }
+
+    if diagnostics.is_empty() {
+        Ok(CheckedModule {
+            functions: signatures,
+        })
+    } else {
+        Err(diagnostics)
+    }
+}
+
+struct FunctionChecker<'a> {
+    function: &'a str,
+    expected_return: &'a Type,
+    signatures: &'a BTreeMap<String, FunctionSignature>,
+    diagnostics: &'a mut Vec<Diagnostic>,
+    scopes: Vec<BTreeMap<String, Type>>,
+    saw_return: bool,
+}
+impl FunctionChecker<'_> {
+    fn error(&mut self, message: String) {
+        self.diagnostics.push(Diagnostic {
+            function: self.function.into(),
+            message,
+        });
+    }
+    fn lookup(&self, name: &str) -> Option<&Type> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+    fn check_block(&mut self, body: &[Statement]) {
+        for statement in body {
+            self.check_statement(statement);
+        }
+    }
+    fn check_statement(&mut self, statement: &Statement) {
+        match statement {
+            Statement::Let {
+                name,
+                annotation,
+                value,
+            } => {
+                let actual = self.check_expression(value);
+                if actual != Type::Error && actual != *annotation {
+                    self.error(format!(
+                        "variable '{name}' is annotated {annotation} but receives {actual}"
+                    ));
+                }
+                let scope = self.scopes.last_mut().expect("function scope exists");
+                if scope.contains_key(name) {
+                    self.error(format!(
+                        "variable '{name}' is already declared in this scope"
+                    ));
+                } else {
+                    scope.insert(name.clone(), annotation.clone());
+                }
+            }
+            Statement::Assign { name, value } => {
+                let actual = self.check_expression(value);
+                match self.lookup(name).cloned() {
+                    Some(expected) if actual != Type::Error && actual != expected => self.error(
+                        format!("cannot assign {actual} to '{name}' of type {expected}"),
+                    ),
+                    Some(_) => {}
+                    None => self.error(format!("assignment to undeclared variable '{name}'")),
+                }
+            }
+            Statement::Return(value) => {
+                self.saw_return = true;
+                let actual = value
+                    .as_ref()
+                    .map_or(Type::None, |v| self.check_expression(v));
+                if actual != Type::Error && actual != *self.expected_return {
+                    self.error(format!(
+                        "return type mismatch: expected {}, got {actual}",
+                        self.expected_return
+                    ));
+                }
+            }
+            Statement::Expression(value) => {
+                self.check_expression(value);
+            }
+            Statement::If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                let condition_type = self.check_expression(condition);
+                if !condition_type.is_condition() {
+                    self.error(format!("if condition must be bool, got {condition_type}"));
+                }
+                let before = self.scopes.last().cloned().unwrap_or_default();
+                self.scopes.push(before.clone());
+                self.check_block(then_body);
+                let then_scope = self.scopes.pop().unwrap_or_default();
+                self.scopes.push(before.clone());
+                self.check_block(else_body);
+                let else_scope = self.scopes.pop().unwrap_or_default();
+                let joined = before
+                    .into_keys()
+                    .filter_map(|name| {
+                        let left = then_scope.get(&name)?;
+                        let right = else_scope.get(&name)?;
+                        Type::common_type(left, right).map(|joined| (name, joined))
+                    })
+                    .collect();
+                *self.scopes.last_mut().expect("function scope exists") = joined;
+            }
+            Statement::While { condition, body } => {
+                let condition_type = self.check_expression(condition);
+                if !condition_type.is_condition() {
+                    self.error(format!(
+                        "while condition must be bool, got {condition_type}"
+                    ));
+                }
+                let before = self.scopes.last().cloned().unwrap_or_default();
+                self.scopes.push(before);
+                self.check_block(body);
+                self.scopes.pop();
+            }
+            Statement::Pass => {}
+        }
+    }
+    #[allow(clippy::too_many_lines)]
+    fn check_expression(&mut self, expression: &Expression) -> Type {
+        match expression {
+            Expression::None => Type::None,
+            Expression::Bool(_) => Type::Bool,
+            Expression::Int(_) => Type::Int,
+            Expression::Float => Type::Float,
+            Expression::Str(_) => Type::Str,
+            Expression::Name(name) => self.lookup(name).cloned().unwrap_or_else(|| {
+                self.error(format!("unknown variable '{name}'"));
+                Type::Error
+            }),
+            Expression::Binary { op, left, right } => {
+                let lhs = self.check_expression(left);
+                let rhs = self.check_expression(right);
+                if lhs == Type::Error || rhs == Type::Error {
+                    return Type::Error;
+                }
+                if lhs == rhs && matches!(lhs, Type::Int | Type::Float) {
+                    return if *op == BinaryOperator::Divide {
+                        Type::Float
+                    } else {
+                        lhs
+                    };
+                }
+                if *op == BinaryOperator::Add && lhs == Type::Str && rhs == Type::Str {
+                    return Type::Str;
+                }
+                self.error(format!(
+                    "operator {op:?} does not accept operands {lhs} and {rhs}"
+                ));
+                Type::Error
+            }
+            Expression::Unary { op, value } => {
+                let ty = self.check_expression(value);
+                match op {
+                    UnaryOperator::Not if ty == Type::Bool => Type::Bool,
+                    UnaryOperator::Positive | UnaryOperator::Negative
+                        if matches!(ty, Type::Int | Type::Float) =>
+                    {
+                        ty
+                    }
+                    _ if ty == Type::Error => Type::Error,
+                    _ => {
+                        self.error(format!("unary operator {op:?} does not accept {ty}"));
+                        Type::Error
+                    }
+                }
+            }
+            Expression::Compare { left, right, .. } => {
+                let lhs = self.check_expression(left);
+                let rhs = self.check_expression(right);
+                if lhs == Type::Error || rhs == Type::Error {
+                    Type::Error
+                } else if lhs == rhs
+                    && matches!(lhs, Type::Int | Type::Float | Type::Bool | Type::Str)
+                {
+                    Type::Bool
+                } else {
+                    self.error(format!("cannot compare {lhs} with {rhs}"));
+                    Type::Error
+                }
+            }
+            Expression::Boolean { values, .. } => {
+                let mut invalid = false;
+                for value in values {
+                    let ty = self.check_expression(value);
+                    if ty != Type::Bool && ty != Type::Error {
+                        self.error(format!("boolean operands must be bool, got {ty}"));
+                        invalid = true;
+                    }
+                }
+                if invalid { Type::Error } else { Type::Bool }
+            }
+            Expression::Call {
+                function,
+                arguments,
+            } => {
+                let actual = arguments
+                    .iter()
+                    .map(|argument| self.check_expression(argument))
+                    .collect::<Vec<_>>();
+                if function == "print" {
+                    for argument in &actual {
+                        if !matches!(
+                            argument,
+                            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Error
+                        ) {
+                            self.error(format!("print does not support values of type {argument}"));
+                        }
+                    }
+                    return Type::None;
+                }
+                if matches!(function.as_str(), "str" | "int" | "float" | "bool") {
+                    if actual.len() != 1 {
+                        self.error(format!("builtin '{function}' expects exactly one argument"));
+                        return Type::Error;
+                    }
+                    let input = &actual[0];
+                    if !matches!(
+                        input,
+                        Type::Int | Type::Float | Type::Bool | Type::Str | Type::Error
+                    ) {
+                        self.error(format!("builtin '{function}' cannot convert {input}"));
+                        return Type::Error;
+                    }
+                    return match function.as_str() {
+                        "str" => Type::Str,
+                        "int" => Type::Int,
+                        "float" => Type::Float,
+                        "bool" => Type::Bool,
+                        _ => unreachable!(),
+                    };
+                }
+                let Some(signature) = self.signatures.get(function) else {
+                    self.error(format!("unknown function '{function}'"));
+                    return Type::Error;
+                };
+                let signature = signature.clone();
+                if actual.len() != signature.parameters.len() {
+                    self.error(format!(
+                        "function '{function}' expects {} arguments, got {}",
+                        signature.parameters.len(),
+                        actual.len()
+                    ));
+                }
+                for (index, (got, expected)) in actual.iter().zip(&signature.parameters).enumerate()
+                {
+                    if got != expected && *got != Type::Error {
+                        self.error(format!(
+                            "argument {} to '{function}' expects {expected}, got {got}",
+                            index + 1
+                        ));
+                    }
+                }
+                signature.returns
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parameter(name: &str, ty: Type) -> Parameter {
+        Parameter {
+            name: name.into(),
+            ty,
+        }
+    }
+    #[test]
+    fn accepts_typed_function_calls_and_returns() {
+        let module = Module {
+            functions: vec![
+                Function {
+                    name: "add".into(),
+                    parameters: vec![parameter("a", Type::Int), parameter("b", Type::Int)],
+                    returns: Type::Int,
+                    body: vec![Statement::Return(Some(Expression::Binary {
+                        op: BinaryOperator::Add,
+                        left: Box::new(Expression::Name("a".into())),
+                        right: Box::new(Expression::Name("b".into())),
+                    }))],
+                },
+                Function {
+                    name: "main".into(),
+                    parameters: vec![],
+                    returns: Type::None,
+                    body: vec![
+                        Statement::Let {
+                            name: "answer".into(),
+                            annotation: Type::Int,
+                            value: Expression::Call {
+                                function: "add".into(),
+                                arguments: vec![Expression::Int(20), Expression::Int(22)],
+                            },
+                        },
+                        Statement::Return(None),
+                    ],
+                },
+            ],
+        };
+        assert!(check_module(&module).is_ok());
+    }
+    #[test]
+    fn integer_true_division_produces_float_type() {
+        let module = Module {
+            functions: vec![Function {
+                name: "divide".into(),
+                parameters: vec![parameter("left", Type::Int), parameter("right", Type::Int)],
+                returns: Type::Float,
+                body: vec![Statement::Return(Some(Expression::Binary {
+                    op: BinaryOperator::Divide,
+                    left: Box::new(Expression::Name("left".into())),
+                    right: Box::new(Expression::Name("right".into())),
+                }))],
+            }],
+        };
+        assert!(check_module(&module).is_ok());
+    }
+
+    #[test]
+    fn rejects_mismatched_argument_and_assignment_types() {
+        let module = Module {
+            functions: vec![
+                Function {
+                    name: "echo".into(),
+                    parameters: vec![parameter("value", Type::Int)],
+                    returns: Type::Int,
+                    body: vec![Statement::Return(Some(Expression::Name("value".into())))],
+                },
+                Function {
+                    name: "main".into(),
+                    parameters: vec![],
+                    returns: Type::None,
+                    body: vec![Statement::Let {
+                        name: "result".into(),
+                        annotation: Type::Str,
+                        value: Expression::Call {
+                            function: "echo".into(),
+                            arguments: vec![Expression::Str("wrong".into())],
+                        },
+                    }],
+                },
+            ],
+        };
+        let errors = check_module(&module).expect_err("types must be rejected");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("expects int"))
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("annotated str"))
+        );
+    }
+}
+
+/// Parse Python-syntax source and lower the currently supported subset into
+/// Hertz's typed semantic IR.
+///
+/// This lowering pass is deliberately strict. Constructs outside the supported
+/// subset produce diagnostics instead of being dropped.
+///
+/// # Errors
+/// Returns syntax or semantic-lowering diagnostics when source cannot be
+/// represented by the current typed IR.
+pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
+    let parsed = hertz_parser::parse_module_ast(source).map_err(|message| {
+        vec![Diagnostic {
+            function: "<module>".into(),
+            message,
+        }]
+    })?;
+    let mut diagnostics = Vec::new();
+    let mut functions = Vec::new();
+    for statement in &parsed.body {
+        let ruff_python_ast::Stmt::FunctionDef(function) = statement else {
+            diagnostics.push(Diagnostic { function: "<module>".into(), message: format!("module statement {statement:?} is not supported by the initial Rust semantic frontend") });
+            continue;
+        };
+        if function.is_async
+            || !function.decorator_list.is_empty()
+            || function.type_params.is_some()
+            || function.parameters.vararg.is_some()
+            || function.parameters.kwarg.is_some()
+            || !function.parameters.kwonlyargs.is_empty()
+            || function
+                .parameters
+                .iter()
+                .any(|parameter| parameter.default().is_some())
+        {
+            diagnostics.push(Diagnostic { function: function.name.to_string(), message: "async, decorated, generic, variadic, keyword-only, and default-parameter functions are not supported by the initial Rust semantic frontend".into() });
+            continue;
+        }
+        let mut parameters = Vec::new();
+        for parameter in &function.parameters {
+            match parameter.annotation().and_then(annotation_type) {
+                Some(ty) => parameters.push(Parameter {
+                    name: parameter.name().to_string(),
+                    ty,
+                }),
+                None => diagnostics.push(Diagnostic {
+                    function: function.name.to_string(),
+                    message: format!(
+                        "parameter '{}' requires a supported explicit type annotation",
+                        parameter.name()
+                    ),
+                }),
+            }
+        }
+        let Some(returns) = function.returns.as_deref().and_then(annotation_type) else {
+            diagnostics.push(Diagnostic {
+                function: function.name.to_string(),
+                message: "function requires an explicit supported return annotation".into(),
+            });
+            continue;
+        };
+        let body = lower_statements(&function.body, function.name.as_str(), &mut diagnostics);
+        functions.push(Function {
+            name: function.name.to_string(),
+            parameters,
+            returns,
+            body,
+        });
+    }
+    if diagnostics.is_empty() {
+        Ok(Module { functions })
+    } else {
+        Err(diagnostics)
+    }
+}
+
+fn annotation_type(expression: &ruff_python_ast::Expr) -> Option<Type> {
+    match expression {
+        ruff_python_ast::Expr::Name(name) => Type::from_builtin_name(name.id.as_str()),
+        ruff_python_ast::Expr::NoneLiteral(_) => Some(Type::None),
+        _ => None,
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn lower_statements(
+    statements: &[ruff_python_ast::Stmt],
+    function: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Statement> {
+    let mut lowered = Vec::new();
+    for statement in statements {
+        match statement {
+            ruff_python_ast::Stmt::AnnAssign(assignment) => {
+                let ruff_python_ast::Expr::Name(target) = assignment.target.as_ref() else {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: "annotated assignment target must be a local name".into(),
+                    });
+                    continue;
+                };
+                let Some(annotation) = annotation_type(&assignment.annotation) else {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: format!("unsupported annotation for '{}'", target.id),
+                    });
+                    continue;
+                };
+                let Some(value) = assignment.value.as_deref() else {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: format!(
+                            "local '{}' must be initialized at declaration",
+                            target.id
+                        ),
+                    });
+                    continue;
+                };
+                if let Some(value) = lower_expression(value, function, diagnostics) {
+                    lowered.push(Statement::Let {
+                        name: target.id.to_string(),
+                        annotation,
+                        value,
+                    });
+                }
+            }
+            ruff_python_ast::Stmt::Assign(assignment) => {
+                if assignment.targets.len() != 1 {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: "chained and multiple assignment targets are not supported yet"
+                            .into(),
+                    });
+                    continue;
+                }
+                let ruff_python_ast::Expr::Name(target) = &assignment.targets[0] else {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: "assignment target must be a local name".into(),
+                    });
+                    continue;
+                };
+                if let Some(value) = lower_expression(&assignment.value, function, diagnostics) {
+                    lowered.push(Statement::Assign {
+                        name: target.id.to_string(),
+                        value,
+                    });
+                }
+            }
+            ruff_python_ast::Stmt::Return(statement) => {
+                let value = statement
+                    .value
+                    .as_deref()
+                    .and_then(|expression| lower_expression(expression, function, diagnostics));
+                if statement.value.is_none() || value.is_some() {
+                    lowered.push(Statement::Return(value));
+                }
+            }
+            ruff_python_ast::Stmt::Expr(statement) => {
+                if let Some(value) = lower_expression(&statement.value, function, diagnostics) {
+                    lowered.push(Statement::Expression(value));
+                }
+            }
+            ruff_python_ast::Stmt::If(statement) => {
+                let Some(condition) = lower_expression(&statement.test, function, diagnostics)
+                else {
+                    continue;
+                };
+                let then_body = lower_statements(&statement.body, function, diagnostics);
+                let mut else_body = Vec::new();
+                for clause in &statement.elif_else_clauses {
+                    if clause.test.is_some() {
+                        diagnostics.push(Diagnostic { function: function.into(), message: "elif clauses are not supported in the initial Rust semantic frontend".into() });
+                    } else {
+                        else_body = lower_statements(&clause.body, function, diagnostics);
+                    }
+                }
+                lowered.push(Statement::If {
+                    condition,
+                    then_body,
+                    else_body,
+                });
+            }
+            ruff_python_ast::Stmt::While(statement) => {
+                let Some(condition) = lower_expression(&statement.test, function, diagnostics)
+                else {
+                    continue;
+                };
+                let body = lower_statements(&statement.body, function, diagnostics);
+                lowered.push(Statement::While { condition, body });
+            }
+            ruff_python_ast::Stmt::Pass(_) => lowered.push(Statement::Pass),
+            other => diagnostics.push(Diagnostic {
+                function: function.into(),
+                message: format!(
+                    "statement {other:?} is not supported by the initial Rust semantic frontend"
+                ),
+            }),
+        }
+    }
+    lowered
+}
+
+#[allow(clippy::too_many_lines)]
+fn lower_expression(
+    expression: &ruff_python_ast::Expr,
+    function: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Expression> {
+    use ruff_python_ast::{CmpOp, Expr, Number, Operator, UnaryOp};
+    let unsupported = || Diagnostic {
+        function: function.into(),
+        message: format!(
+            "expression {expression:?} is not supported by the initial Rust semantic frontend"
+        ),
+    };
+    match expression {
+        Expr::NoneLiteral(_) => Some(Expression::None),
+        Expr::BooleanLiteral(value) => Some(Expression::Bool(value.value)),
+        Expr::NumberLiteral(value) => match &value.value {
+            Number::Int(integer) => {
+                if let Some(value) = integer.as_i64() {
+                    Some(Expression::Int(value))
+                } else {
+                    diagnostics.push(Diagnostic {
+                        function: function.into(),
+                        message: "integer literal exceeds the initial i64 HIR range".into(),
+                    });
+                    None
+                }
+            }
+            Number::Float(_) => Some(Expression::Float),
+            Number::Complex { .. } => {
+                diagnostics.push(unsupported());
+                None
+            }
+        },
+        Expr::StringLiteral(value) => Some(Expression::Str(value.value.to_str().to_owned())),
+        Expr::Name(value) => Some(Expression::Name(value.id.to_string())),
+        Expr::BinOp(value) => {
+            let op = match value.op {
+                Operator::Add => BinaryOperator::Add,
+                Operator::Sub => BinaryOperator::Subtract,
+                Operator::Mult => BinaryOperator::Multiply,
+                Operator::Div => BinaryOperator::Divide,
+                Operator::FloorDiv => BinaryOperator::FloorDivide,
+                Operator::Mod => BinaryOperator::Modulo,
+                _ => {
+                    diagnostics.push(unsupported());
+                    return None;
+                }
+            };
+            Some(Expression::Binary {
+                op,
+                left: Box::new(lower_expression(&value.left, function, diagnostics)?),
+                right: Box::new(lower_expression(&value.right, function, diagnostics)?),
+            })
+        }
+        Expr::UnaryOp(value) => {
+            let op = match value.op {
+                UnaryOp::UAdd => UnaryOperator::Positive,
+                UnaryOp::USub => UnaryOperator::Negative,
+                UnaryOp::Not => UnaryOperator::Not,
+                UnaryOp::Invert => {
+                    diagnostics.push(unsupported());
+                    return None;
+                }
+            };
+            Some(Expression::Unary {
+                op,
+                value: Box::new(lower_expression(&value.operand, function, diagnostics)?),
+            })
+        }
+        Expr::Compare(value) if value.ops.len() == 1 && value.operands.len() == 2 => {
+            let op = match value.ops[0] {
+                CmpOp::Eq => Comparison::Equal,
+                CmpOp::NotEq => Comparison::NotEqual,
+                CmpOp::Lt => Comparison::Less,
+                CmpOp::LtE => Comparison::LessEqual,
+                CmpOp::Gt => Comparison::Greater,
+                CmpOp::GtE => Comparison::GreaterEqual,
+                _ => {
+                    diagnostics.push(unsupported());
+                    return None;
+                }
+            };
+            Some(Expression::Compare {
+                op,
+                left: Box::new(lower_expression(&value.operands[0], function, diagnostics)?),
+                right: Box::new(lower_expression(&value.operands[1], function, diagnostics)?),
+            })
+        }
+        Expr::BoolOp(value) => {
+            let op = match value.op {
+                ruff_python_ast::BoolOp::And => BooleanOperator::And,
+                ruff_python_ast::BoolOp::Or => BooleanOperator::Or,
+            };
+            let values = value
+                .values
+                .iter()
+                .map(|item| lower_expression(item, function, diagnostics))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Expression::Boolean { op, values })
+        }
+        Expr::Call(value) => {
+            let Expr::Name(name) = value.func.as_ref() else {
+                diagnostics.push(unsupported());
+                return None;
+            };
+            if !value.arguments.keywords.is_empty() {
+                diagnostics.push(Diagnostic {
+                    function: function.into(),
+                    message:
+                        "keyword arguments are not supported by the initial Rust semantic frontend"
+                            .into(),
+                });
+                return None;
+            }
+            let arguments = value
+                .arguments
+                .args
+                .iter()
+                .map(|item| lower_expression(item, function, diagnostics))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Expression::Call {
+                function: name.id.to_string(),
+                arguments,
+            })
+        }
+        _ => {
+            diagnostics.push(unsupported());
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_lowering_tests {
+    use super::{check_module, lower_source};
+
+    #[test]
+    fn lowers_and_checks_python_syntax_source() {
+        let source = "def add(a: int, b: int) -> int:\n    return a + b\n\ndef main() -> None:\n    result: int = add(20, 22)\n    print(str(result))\n";
+        let module = lower_source(source).expect("source lowering");
+        assert_eq!(module.functions.len(), 2);
+        assert!(check_module(&module).is_ok());
+    }
+
+    #[test]
+    fn reports_unsupported_syntax_semantics_instead_of_dropping_them() {
+        let source = "def main() -> None:\n    for value in [1, 2]:\n        print(value)\n";
+        let errors = lower_source(source).expect_err("unsupported for loop");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("not supported"))
+        );
+    }
+}

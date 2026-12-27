@@ -2,9 +2,9 @@
 
 **Python syntax. Native execution. Independent runtime.**
 
-Hertz is an experimental statically checked, native-compilation language project. Hertz source uses Python 3.14 grammar and `.hz` files. The v0.0.1 bootstrap compiler parses source with Python's standard-library AST frontend, checks a documented typed scalar subset, emits C, and invokes a system C compiler to produce a standalone native executable.
+Hertz is an experimental statically checked, native-compilation language project. Hertz source uses Python 3.14 grammar and `.hz` files. The v0.0.2 bootstrap compiler parses source with Python's standard-library AST frontend, checks a documented typed scalar subset, emits C, and invokes a system C compiler to produce a standalone native executable.
 
-> **Status: experimental v0.0.1.** Python grammar parsing is broad; executable semantic support is limited. This release is not a drop-in Python implementation, does not execute arbitrary Python programs, and does not yet contain a self-hosted parser, LLVM/Cranelift backend, or general-purpose Hertz runtime.
+> **Status: experimental v0.0.2.** Python grammar parsing is broad; executable semantic support is limited. This release is not a drop-in Python implementation, does not execute arbitrary Python programs, and does not yet contain a self-hosted parser, LLVM/Cranelift backend, or general-purpose Hertz runtime.
 
 ## Install a prebuilt CLI
 
@@ -39,7 +39,7 @@ def main() -> None:
     print(str(answer))
 ```
 
-The frontend parses using Python 3.14 grammar. The current native subset supports annotated functions with scalar `int`, `float`, `bool`, `str`, and `None` types; local annotated assignments; assignments; returns; calls to defined functions; scalar arithmetic; comparisons; boolean expressions; `if`, `while`, `pass`, and a constrained `print`/conversion builtin set. Unsupported constructs receive diagnostics.
+On the v0.0.3 development branch, `hertz parse` uses a Rust-native parser adapter configured for Python 3.14 grammar. `hertz check` now uses a Rust semantic frontend for a deliberately limited typed subset. `hertz compile` and `hertz run` still use the temporary Python frontend and C11 bootstrap backend; their removal is a release blocker. The current native subset supports annotated functions with scalar `int`, `float`, `bool`, `str`, and `None` types; local annotated assignments; assignments; returns; calls to defined functions; scalar arithmetic; comparisons; boolean expressions; `if`, `while`, `pass`, and a constrained `print`/conversion builtin set. Unsupported constructs receive diagnostics.
 
 ## Commands
 
@@ -55,8 +55,8 @@ The frontend parses using Python 3.14 grammar. The current native subset support
 - Imports and package resolution are not implemented in this release.
 - Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
 - `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
-- The compile-time frontend requires Python 3.14, but generated executables do not embed, link, bundle, or invoke CPython.
-- The initial backend is a bootstrap C11 code generator, not the final native backend architecture.
+- `hertz check` uses the Rust parser and typed semantic frontend for its supported subset. `hertz compile` and `hertz run` still require the temporary Python 3.14 frontend on this development branch. Generated executables do not embed, link, bundle, or invoke CPython.
+- A Cranelift object-code prototype exists for a narrow integer/bool function subset, but the end-to-end compile/run commands still use the bootstrap C11 code generator.
 
 ## Runtime independence check
 

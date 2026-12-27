@@ -1,17 +1,40 @@
-# Python ecosystem compatibility matrix
+# Hertz v0.0.3 language capability matrix
 
-This is a test plan. No package below should be considered verified until a test result is recorded.
+This matrix distinguishes syntax acceptance from static semantics, lowering, runtime behavior and package compatibility. A feature is supported for execution only when every required column is verified.
 
-## Status values
-- Not tested
-- Import passed
-- Smoke test passed
-- Integration tests passed
-- Partial / workaround required
-- Unsupported
-- Regression
+## Compiler capability status (development branch)
 
-## Package matrix
+| Feature | Rust parser | Rust type checker | Cranelift lowering | Runtime/linker | Status |
+|---|---|---|---|---|---|
+| Python 3.14 module grammar | Adapter backed by Ruff parser; fixture coverage only | N/A | N/A | N/A | Partial; conformance corpus pending |
+| `int` / `bool` types | Parsed | Custom HIR checker | Function arguments, integer/bool literals, addition/subtraction/multiplication; division and modulo are explicitly rejected pending exact semantics | No Hertz runtime; object only | Partial prototype |
+| `float` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
+| `str` / `bytes` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
+| Typed functions | Parsed | HIR checker | Scalar function signatures | Object generation only | Partial prototype |
+| Function calls | Parsed | HIR checker | Direct calls in expressions | Object generation only | Partial prototype |
+| Local variables / assignment | Parsed | HIR checker | Not yet | Not yet | Not executable |
+| Branches / loops | Parsed | Basic branch/loop HIR checks | Not yet | Not yet | Not executable |
+| Collections / classes / generics | Parsed | Type algebra foundations only | Not yet | Not yet | Not executable |
+| Exceptions / async / generators | Parsed where grammar supports them | Not implemented | Not implemented | Not implemented | Not executable |
+| Imports / module graph | Parsed | Not implemented | Not implemented | Not implemented | Not executable |
+| Standard library | Parsed | Not implemented | Not implemented | Not implemented | Not implemented |
+| Package manager | N/A | N/A | N/A | Not implemented | Not implemented |
+| LSP / formatter / test runner | N/A | N/A | N/A | Not implemented | Not implemented |
+
+## Toolchain independence status
+
+| Stage | Python required? | C compiler required? | Evidence |
+|---|---:|---:|---|
+| `hertz parse` | No | No | Integration test runs parser with empty PATH |
+| `hertz check` | No | No | Rust parser + limited typed semantic IR; tested with empty PATH |
+| `hertz compile` | Yes | Yes | Legacy Python frontend emits C and invokes `CC` |
+| `hertz run` | Yes | Yes | Legacy compile-then-run path |
+| Cranelift object prototype | No | No for object emission | `hertz-codegen` unit test |
+| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified |
+
+## Python ecosystem package matrix
+
+No third-party Python package is considered compatible or executable through Hertz merely because its syntax parses. Package support requires exact package versions, platform evidence, import and API tests, runtime/ABI analysis and a recorded result.
 
 | Category | Package | Version tested | Platform | Install | Import | Integration | Native extension | Notes |
 |---|---|---|---|---|---|---|---|---|
@@ -39,6 +62,3 @@ This is a test plan. No package below should be considered verified until a test
 | Database | PyMongo | — | — | Not tested | Not tested | Not tested | — | |
 | Testing | pytest | — | — | Not tested | Not tested | Not tested | — | |
 | Packaging | pip | — | — | Not tested | Not tested | Not tested | — | |
-
-## Required test record
-For each package, add exact package and dependency versions, Python version, Hertz version/commit, OS, CPU architecture, wheel tags, install command, import result, representative API tests, callbacks/exceptions tested, known limitations and CI log links.

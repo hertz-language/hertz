@@ -1,5 +1,5 @@
 use std::{
-    env,
+    env, fs,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -17,12 +17,12 @@ fn python() -> String {
 }
 
 fn helper_path() -> PathBuf {
-    if let Ok(executable) = env::current_exe() {
-        if let Some(directory) = executable.parent() {
-            let bundled = directory.join("python_frontend.py");
-            if bundled.is_file() {
-                return bundled;
-            }
+    if let Ok(executable) = env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        let bundled = directory.join("python_frontend.py");
+        if bundled.is_file() {
+            return bundled;
         }
     }
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -30,13 +30,13 @@ fn helper_path() -> PathBuf {
         .join("python_frontend.py")
 }
 
-fn invoke_frontend(args: &[String]) -> Result<i32, String> {
+fn invoke_legacy_frontend(args: &[String]) -> Result<i32, String> {
     let helper = helper_path();
     let output = Command::new(python())
         .arg(&helper)
         .args(args)
         .output()
-        .map_err(|e| format!("cannot start Python 3.14 frontend: {e}"))?;
+        .map_err(|e| format!("cannot start temporary Python frontend: {e}"))?;
     if !output.stdout.is_empty() {
         print!("{}", String::from_utf8_lossy(&output.stdout));
     }
@@ -46,12 +46,54 @@ fn invoke_frontend(args: &[String]) -> Result<i32, String> {
     Ok(output.status.code().unwrap_or(1))
 }
 
+/// Parse source using the Rust-native Ruff Python grammar frontend.
+/// Parsing is independent from Python; semantic and native lowering are separate
+/// stages with their own explicit implementation coverage.
+fn parse_source(path: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("{}: cannot read source: {error}", path.display()))?;
+    let parsed = hertz_parser::parse_source(&source)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+
+    println!(
+        "OK: Rust-native Python grammar syntax parsed; {} top-level statement(s).",
+        parsed.top_level_statements
+    );
+    Ok(())
+}
+
+fn check_source(path: &Path) -> Result<(), String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("{}: cannot read source: {error}", path.display()))?;
+    let module = hertz_semantic::lower_source(&source).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| format!("{}: error: {}", diagnostic.function, diagnostic.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let checked = hertz_semantic::check_module(&module).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| format!("{}: error: {}", diagnostic.function, diagnostic.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    println!(
+        "OK: Rust-native semantic check passed; {} function(s) checked.",
+        checked.functions.len()
+    );
+    Ok(())
+}
+
 fn usage() {
     println!("Hertz {VERSION} — Python-syntax native compiler prototype");
     println!("Usage:");
-    println!("  hertz parse <file.py|file.hz>    Parse complete Python 3.14 grammar");
-    println!("  hertz check <file.py|file.hz>    Parse and statically check supported semantics");
-    println!("  hertz compile <file.py|file.hz>  Produce a standalone native executable");
+    println!("  hertz parse <file.py|file.hz>    Parse source with the Rust-native parser");
+    println!(
+        "  hertz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
+    );
+    println!("  hertz compile <file.py|file.hz>  Produce a native executable");
     println!("  hertz run <file.py|file.hz>      Compile, then execute the native artifact");
     println!("  hertz version");
     println!("  hertz status");
@@ -66,25 +108,55 @@ fn main() -> ExitCode {
         }
         Some("status") => {
             println!("Hertz {VERSION}");
-            println!("Frontend: Python 3.14 AST parser (compiler-time dependency)");
-            println!("Grammar mode: full selected Python 3.14 grammar parsing");
-            println!("Native runtime: standalone generated executable; CPython not linked");
+            println!("Parser: Rust-native Python grammar parser");
             println!(
-                "Static compiler: supported subset only; unsupported constructs are diagnosed"
+                "Semantic checker: Rust-native typed HIR subset (source lowering in progress)"
             );
+            println!(
+                "Native backend: Cranelift object emitter prototype; executable linking still uses the C bootstrap"
+            );
+            println!("Generated executable: standalone; CPython is not linked");
             ExitCode::SUCCESS
         }
-        Some("parse" | "check" | "compile" | "run") => {
+        Some("parse") => {
             if args.len() < 2 {
                 eprintln!("error: missing source file");
                 usage();
                 return ExitCode::from(2);
             }
-            match invoke_frontend(&args) {
+            match parse_source(Path::new(&args[1])) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("hertz: error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("check") => {
+            if args.len() < 2 {
+                eprintln!("error: missing source file");
+                usage();
+                return ExitCode::from(2);
+            }
+            match check_source(Path::new(&args[1])) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("hertz: error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("compile" | "run") => {
+            if args.len() < 2 {
+                eprintln!("error: missing source file");
+                usage();
+                return ExitCode::from(2);
+            }
+            match invoke_legacy_frontend(&args) {
                 Ok(0) => ExitCode::SUCCESS,
                 Ok(code) => ExitCode::from(u8::try_from(code.clamp(1, 255)).unwrap_or(1)),
-                Err(e) => {
-                    eprintln!("hertz: {e}");
+                Err(error) => {
+                    eprintln!("hertz: {error}");
                     ExitCode::FAILURE
                 }
             }
