@@ -196,23 +196,19 @@ fn download(url: &str, destination: &Path) -> Result<(), String> {
 fn sha256(path: &Path) -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
-        let escaped = path.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "(Get-FileHash -Algorithm SHA256 -LiteralPath '{escaped}').Hash.ToLowerInvariant()"
-        );
-        let output = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        let output = Command::new("certutil.exe")
+            .arg("-hashfile")
+            .arg(path)
+            .arg("SHA256")
             .output()
-            .map_err(|error| format!("cannot execute PowerShell to verify SHA-256: {error}"))?;
+            .map_err(|error| format!("cannot execute certutil to verify SHA-256: {error}"))?;
         if !output.status.success() {
             return Err(format!(
                 "SHA-256 verification failed: {}",
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        Ok(String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .to_ascii_lowercase())
+        parse_certutil_sha256(&String::from_utf8_lossy(&output.stdout))
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -233,6 +229,20 @@ fn sha256(path: &Path) -> Result<String, String> {
             .map(str::to_ascii_lowercase)
             .ok_or_else(|| "sha256sum returned an empty digest".to_owned())
     }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_certutil_sha256(output: &str) -> Result<String, String> {
+    output
+        .lines()
+        .map(|line| {
+            line.chars()
+                .filter(char::is_ascii_hexdigit)
+                .collect::<String>()
+                .to_ascii_lowercase()
+        })
+        .find(|digest| digest.len() == 64)
+        .ok_or_else(|| "certutil did not return a 64-character SHA-256 digest".to_owned())
 }
 
 fn verify_checksum(archive: &Path, checksum: &Path) -> Result<(), String> {
@@ -474,6 +484,18 @@ mod tests {
         assert_eq!(
             compare_versions("0.0.5-rc.1", "0.0.5").unwrap(),
             Ordering::Less
+        );
+    }
+
+    #[test]
+    fn parses_certutil_sha256_output_with_spaced_hex_bytes() {
+        let output = "SHA256 hash of file:\nAA BB CC DD EE FF 00 11 22 33 44 55 66 77 88 99 AA BB CC DD EE FF 00 11 22 33 44 55 66 77 88 99\nCertUtil: -hashfile command completed successfully.\n";
+        let parsed = super::parse_certutil_sha256(output).expect("certutil digest");
+        assert_eq!(parsed.len(), 64);
+        assert!(
+            parsed
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
         );
     }
 

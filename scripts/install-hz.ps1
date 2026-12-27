@@ -25,8 +25,22 @@ try {
     Invoke-WebRequest -Uri "$BaseUrl/$Asset" -OutFile $Archive
     Invoke-WebRequest -Uri "$BaseUrl/$Asset.sha256" -OutFile $Checksum
 
-    $Expected = ((Get-Content -Raw $Checksum).Trim() -split "\s+")[0].ToLowerInvariant()
-    $Actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Archive).Hash.ToLowerInvariant()
+    $HashOutput = & certutil.exe -hashfile $Archive SHA256
+    if ($LASTEXITCODE -ne 0) {
+        throw "certutil failed to calculate the downloaded archive SHA-256."
+    }
+    $Actual = $null
+    foreach ($Line in $HashOutput) {
+        $Candidate = ($Line -replace '[^0-9a-fA-F]', '').ToLowerInvariant()
+        if ($Candidate.Length -eq 64) {
+            $Actual = $Candidate
+            break
+        }
+    }
+    if (-not $Actual) {
+        throw "certutil did not return a valid 64-character SHA-256 digest."
+    }
+    $Expected = ((Get-Content -Raw $Checksum).Trim() -split '\s+')[0].ToLowerInvariant()
     if ($Expected -ne $Actual) {
         throw "SHA-256 verification failed; refusing to install."
     }
