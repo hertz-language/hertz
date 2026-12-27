@@ -4,7 +4,7 @@
 
 **Branch:** `feat/v0.0.3-rust-native-toolchain`
 **Release targets:** Linux x86_64 GNU; Windows x86_64 MSVC
-**Current version in Cargo manifests:** 0.0.2 (bump to 0.0.3 only after release candidate validation)
+**Current version in Cargo manifests:** 0.0.3 release candidate
 **Release policy:** No tag or GitHub Release until every gate in section 4 passes on the exact release commit.
 
 Legend: `[ ]` pending · `[-]` in progress/partially complete · `[x]` verified · `[!]` explicitly deferred beyond v0.0.3.
@@ -37,8 +37,8 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Windows x86_64 MSVC linker + Windows SDK `kernel32.lib` implementation.
 - [x] `main() -> int` native process entrypoint contract.
 - [x] `hertz doctor` checks host linker and SDK prerequisites.
-- [-] Windows hosted run `52075141401` exposed an `hertz doctor` false negative: MSVC `link.exe /?` prints help but exits with status 1. Fix now validates the Microsoft linker banner instead; rerun required.
-- [ ] Confirm the Linux and Windows executable dependency reports contain no CPython dependency.
+- [x] Fixed Windows `hertz doctor` false negative: MSVC `link.exe /?` prints help but exits with status 1. The check now validates the Microsoft linker banner; Windows CI run `52075295486` passes.
+- [x] Confirm the Linux and Windows generated executable dependency reports contain no CPython dependency (CI run `52075295486`); compiler executable dependency inspection is added to the next candidate run.
 
 ### Toolchain independence
 - [x] Remove `python_frontend.py` and Python frontend invocation from the CLI.
@@ -46,7 +46,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Linux tests compile and run with an empty `PATH`, no Python and no `CC`.
 - [x] Windows tests compile and run without Python or `CC` (hosted test suite).
 - [x] Add Linux and Windows archive packaging, checksum, extraction, doctor, compile/run and dependency checks to the regular CI workflow.
-- [ ] Verify both final packaged archives pass on the latest hosted CI run (run `52074762730`).
+- [x] Verify Linux and Windows packaged archives pass extraction, checksum, doctor, compile/run and generated-binary dependency checks (CI run `52075295486`); compiler archive contents/dependency checks are added to the next candidate run.
 
 ## 2. Release documentation and distribution
 - [x] Define the v0.0.3 scope and explicitly defer non-release capabilities.
@@ -56,7 +56,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Add Linux and Windows installation instructions with a self-contained source sample (archive does not bundle example files).
 - [x] Align README and human-readable compatibility matrix with the documented implementation scope.
 - [x] Add `CHANGELOG.md` release notes and exact known limitations.
-- [ ] Bump workspace/package version to 0.0.3 after candidate validation.
+- [x] Bump workspace/package version to 0.0.3 for the release candidate.
 - [ ] Verify release workflow packages the correct binary and checksum for each platform.
 - [ ] Verify archives contain only intended files and no Python frontend/runtime or C toolchain artifacts.
 
@@ -66,8 +66,8 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Linux `cargo test --workspace --all-features`.
 - [x] Windows formatting, Clippy and workspace tests passed on CI run `52074308349`.
 - [x] Linux release build and compiler smoke test passed on CI run `52074308349`.
-- [ ] Windows release build and native compiler smoke test pass on the latest CI run.
-- [ ] Final full CI passes after all release-candidate changes and version bump.
+- [x] Windows release build and native compiler smoke test passed on CI run `52075295486`.
+- [ ] Final full CI passes on the exact 0.0.3 release-candidate commit.
 - [ ] `git diff --check` clean and working tree clean before tagging.
 
 ## 4. Final release gate — MUST PASS
@@ -76,8 +76,8 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [ ] Linux `ldd` and Windows `dumpbin /DEPENDENTS` show no CPython dependency.
 - [ ] Linux and Windows archives pass SHA-256 verification after extraction.
 - [ ] Extracted archives compile and execute the sample program; expected process exit code is 42.
-- [ ] README, `docs/INSTALL.md`, `docs/COMPATIBILITY-MATRIX.md`, JSON matrix, scope, subset semantics and changelog agree.
-- [ ] Cargo version is 0.0.3 and exact commit is clean and pushed.
+- [x] README, `docs/INSTALL.md`, `docs/COMPATIBILITY-MATRIX.md`, JSON matrix, scope, subset semantics and changelog agree.
+- [ ] Cargo version is 0.0.3 and exact release commit is clean and pushed.
 - [ ] Create annotated tag `v0.0.3` on the validated commit.
 - [ ] Release workflow succeeds and publishes one GitHub Release `v0.0.3` containing both platform archives and checksum files.
 - [ ] Verify the published release assets and install instructions from GitHub after publication.
@@ -114,4 +114,5 @@ These are retained as future work. They must not be represented as implemented o
 | 2026-12-27 | Added CI validation for the JSON capability matrix and latest-commit concurrency | Node JSON parse step; CI concurrency group cancels superseded runs on the same ref | Workflow updated; latest run pending |
 | 2026-12-27 | Separated native execution from general runtime services in the compatibility schema | JSON matrix now has distinct `native_execution`, `runtime_services`, and `standard_library_supported` fields | Updated; CI validation pending |
 | 2026-12-27 | Made installation guide independently usable from the binary archives | Linux shell and Windows PowerShell sample creation, compile and exit-code verification | Updated |
-| 2026-12-27 | Fixed Windows `hertz doctor` false negative | Hosted CI proved `link.exe /?` returns status 1 despite printing valid Microsoft linker help; doctor now validates the Microsoft banner instead | Fix pushed locally; Windows CI rerun pending |
+| 2026-12-27 | Fixed Windows `hertz doctor` false negative | Hosted CI proved `link.exe /?` returns status 1 despite printing valid Microsoft linker help; doctor now validates the Microsoft banner instead | Passed Windows CI run `52075295486` |
+| 2026-12-27 | Bumped Hertz workspace version to 0.0.3 and added compiler binary/archive content verification | Cargo manifest/lockfile version; CI/release inspect compiler and generated program dependencies and assert archive contents | Final exact-commit CI pending |

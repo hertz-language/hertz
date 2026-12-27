@@ -4,7 +4,7 @@ members = ["crates/hertz-cli", "crates/hertz-parser", "crates/hertz-types", "cra
 default-members = ["crates/hertz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker"]
 
 [workspace.package]
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 license = "UNLICENSED"
 repository = "https://github.com/hertz-language/hertz"

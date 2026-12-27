@@ -92,6 +92,12 @@ jobs:
             echo "Unexpected CPython dependency in packaged executable" >&2
             exit 1
           fi
+          ldd verify/hertz | tee compiler-dependencies.txt
+          if grep -qi python compiler-dependencies.txt; then
+            echo "Unexpected CPython dependency in Hertz compiler" >&2
+            exit 1
+          fi
+          test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hertz"
       - name: Package Windows archive
         if: runner.os == 'Windows'
         shell: pwsh
@@ -114,6 +120,10 @@ jobs:
           $LASTEXITCODE = 0
           $dependencies = (& dumpbin /DEPENDENTS examples/hello.hertz-bin.exe | Out-String)
           if ($dependencies -match "python") { throw "Unexpected CPython dependency in packaged executable" }
+          $compilerFiles = @(Get-ChildItem verify -Recurse -File)
+          if ($compilerFiles.Count -ne 1 -or $compilerFiles[0].Name -ne "hertz.exe") { throw "Unexpected file in Windows compiler archive" }
+          $compilerDependencies = (& dumpbin /DEPENDENTS verify/hertz.exe | Out-String)
+          if ($compilerDependencies -match "python") { throw "Unexpected CPython dependency in Hertz compiler" }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

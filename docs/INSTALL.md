@@ -73,7 +73,7 @@ hertz doctor
 Create `main.hz`:
 
 ```powershell
-@'
+$source = @'
 def add(left: int, right: int) -> int:
     return left + right
 
@@ -81,7 +81,8 @@ def add(left: int, right: int) -> int:
 def main() -> int:
     answer: int = add(19, 23)
     return answer
-'@ | Set-Content -Encoding utf8 main.hz
+'@
+[System.IO.File]::WriteAllText("main.hz", $source, [System.Text.UTF8Encoding]::new($false))
 ```
 
 Compile and run:

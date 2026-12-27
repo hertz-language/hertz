@@ -2,7 +2,7 @@
 
 All notable Hertz changes are recorded here.
 
-## [Unreleased] — v0.0.3
+## [0.0.3] — 2026-12-27
 
 ### Added
 - Rust-native Python 3.14 grammar parser adapter.
@@ -24,4 +24,4 @@ All notable Hertz changes are recorded here.
 - The parser is an upstream Rust parser adapter, not yet a Hertz-owned parser.
 
 ### Release status
-- Not published. The v0.0.2 release remains the currently published version until all v0.0.3 release gates pass.
+- Release candidate. The tag-triggered GitHub Release is published only after the exact v0.0.3 commit passes Linux and Windows CI and packaged-archive verification.
