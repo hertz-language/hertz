@@ -4,22 +4,22 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 
 ## Supported native executable subset
 
-| Feature | Parsed | Type checked | Lowered | Executed |
-|---|---:|---:|---:|---:|
-| Python 3.14 grammar through pinned Ruff parser | Partial / fixture-tested | N/A | N/A | N/A |
-| Annotated `int` / `bool` functions | Yes | Yes | Yes | Yes |
-| Annotated local variables and assignment | Yes | Yes | Yes | Yes |
-| Same-module direct function calls | Yes | Yes | Yes | Yes |
-| Integer `+`, `-`, `*` | Yes | Yes | Yes | Yes |
-| Supported scalar comparisons | Yes | Yes | Yes | Yes |
-| `if` / `else`, `while` | Yes | Yes | Yes | Yes |
-| `main() -> int` entrypoint | Yes | Yes | Yes | Yes |
-| `float`, `str`, `bytes` | Yes | Partial type algebra only | No | No |
-| Collections, classes, imports, exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No |
-| I/O and standard library | No API contract | No | No | No |
-| Package manager, formatter, LSP, test runner | N/A | N/A | N/A | No |
+| Feature | Parsed | Type checked | Lowered | Native execution | Hertz runtime services |
+|---|---:|---:|---:|---:|---:|
+| Python 3.14 grammar through pinned Ruff parser | Partial / fixture-tested | N/A | N/A | N/A | No |
+| Annotated `int` / `bool` functions | Yes | Yes | Yes | Yes | No |
+| Annotated local variables and assignment | Yes | Yes | Yes | Yes | No |
+| Same-module direct function calls | Yes | Yes | Yes | Yes | No |
+| Integer `+`, `-`, `*` | Yes | Yes | Yes | Yes | No |
+| Supported scalar comparisons | Yes | Yes | Yes | Yes | No |
+| `if` / `else`, `while` | Yes | Yes | Yes | Yes | No |
+| `main() -> int` entrypoint | Yes | Yes | Yes | Yes | No |
+| `float`, `str`, `bytes` | Yes | Partial type algebra only | No | No | No |
+| Collections, classes, imports, exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No | No |
+| I/O and standard library | No API contract | No | No | No | No |
+| Package manager, formatter, LSP, test runner | N/A | N/A | N/A | No | No |
 
-“Parsed” means the parser accepts the syntax. It does not imply that the semantic checker understands it or that it can be compiled and executed.
+“Parsed” means the parser accepts the syntax. It does not imply that the semantic checker understands it or that it can be compiled and executed. “Native execution” means the subset is emitted as a host executable; it does not mean a general-purpose Hertz runtime exists. The current process contract delegates startup and process exit to the host platform.
 
 ## Platform and toolchain matrix
 
@@ -29,7 +29,7 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 | Native linker | GNU `ld` + glibc startup objects | MSVC `link.exe` + Windows SDK `kernel32.lib` |
 | C compiler required | No | No |
 | Python/CPython required | No | No |
-| Runtime contract | System CRT startup + Hertz `main() -> int`; no general Hertz runtime | Generated `mainCRTStartup` calls Hertz `main()` then `ExitProcess`; no general Hertz runtime |
+| Process contract | System CRT startup + Hertz `main() -> int`; no general Hertz runtime services | Generated `mainCRTStartup` calls Hertz `main()` then `ExitProcess`; no general Hertz runtime services |
 | Hosted validation | Linux CI and local native run | Windows CI native link/run is the release gate |
 
 ## Runtime and package compatibility
