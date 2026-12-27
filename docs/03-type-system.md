@@ -1,52 +1,42 @@
-# 03 — Type system (proposal)
+# 03 — Hertz static type system
 
-## Objectives
-- Static checking for Hertz code.
-- Familiarity with Python annotation conventions.
-- Sufficient type information for native code generation.
-- Safe, explicit interaction with dynamic Python objects.
-- Interoperation with .pyi stubs and package typing metadata.
+**Status:** Initial type algebra and restricted scalar checker are implemented. The full type system below is a staged design, not a claim about v0.0.3 support.
 
-## Proposed type families
+## Invariants
 
-| Family | Proposed examples | Notes |
+- Hertz source is statically checked; ambiguous or unresolved values never silently become `Any`.
+- Type inference is permitted only when the compiler can establish one unambiguous type.
+- Type checking must precede native lowering. Unsupported or ill-typed constructs are rejected rather than dynamically executed.
+- Parser acceptance is independent from type-checker support.
+- Python annotations are input syntax, not proof that the source has Python runtime semantics.
+
+## v0.0.3 implemented subset
+
+| Type / construct | v0.0.3 status | Notes |
 |---|---|---|
-| Boolean | bool | Boolean semantics must be specified |
-| Integers | i8, i16, i32, i64, unsigned equivalents | Fixed-width; overflow policy required |
-| Python integer | int / PyInt pending naming | Arbitrary precision; Python-compatible |
-| Floating point | f32, f64 | IEEE behavior and conversions |
-| Text | str | Interop with Python strings |
-| Bytes | bytes | Python-compatible bytes |
-| Collections | list[T], dict[K, V], set[T] | Decide native versus Python-backed representations |
-| Tuples | tuple[T, ...] | Fixed and variadic forms |
-| Optional | T or None | Nullable value representation |
-| Union | T or U | Tagged or boxed representation |
-| Functions | Callable[[A], B] | Calling convention and closures |
-| Dynamic Python | PyObject | Reference to a Python object |
-| Generics | TypeVar, parameterized types | Monomorphization or runtime representation TBD |
-| Protocols | Structural contracts | Static checking and Python runtime behavior differ |
+| `int` | Executable | Signed 64-bit two's-complement wrapping arithmetic; not Python arbitrary precision |
+| `bool` | Executable | Strict boolean conditions; no Python truthiness |
+| `None` | Limited semantic representation | Not a native executable entrypoint return type |
+| `float` | Type-algebra foundation only | No native lowering |
+| `str` / `bytes` | Type-algebra foundation only | No native representation or runtime |
+| Annotated functions | Executable subset | Supported scalar parameters and return types |
+| Local variables / assignment | Executable subset | Explicit annotation and initialization |
+| Direct function calls | Executable subset | Same-module, positional arguments |
+| Collections, classes, unions, generics, protocols | Deferred | Not supported by the v0.0.3 checker/backend contract |
+| Dynamic `Any` / `PyObject` | Not supported | No implicit or explicit dynamic runtime escape hatch in this milestone |
 
-## Python integer distinction
-Python int is arbitrary precision. Hertz fixed-width integers such as i64 are not equivalent. The compiler must never silently substitute an i64 for a Python integer where overflow or identity semantics can be observed.
+## Type families planned for later milestones
 
-## Inference
-Inference may derive local types from literals, expressions, control-flow and function signatures. Public API boundaries should have explicit or exported signatures to make inter-module compilation stable.
+Future work may introduce fixed-width signed/unsigned integers, arbitrary-precision integers, IEEE floating point, strings/bytes, collections, tuples, optional/union types, callable types, nominal types, generics, protocols and explicit foreign/native ABI types. Each family requires a documented representation, operations, conversion rules, ownership/lifetime rules and conformance tests before it is considered supported.
 
-## Dynamic interop
-Python values should enter Hertz through an explicit dynamic type such as PyObject. Operations on such values use Python semantics unless narrowed by a valid checked conversion. A failed guard must raise the appropriate error or use a defined generic path; it must not produce incorrect native behavior.
+## Integer semantics
 
-## Type stubs
-- Read existing .pyi files where possible.
-- Read py.typed package markers and typing metadata.
-- Allow external Hertz stub packages without modifying third-party source.
-- Track stub version and dependency version.
-- Do not assume annotations in Python libraries are correct or complete.
+Python `int` is arbitrary precision. Hertz v0.0.3 uses signed 64-bit two's-complement integer values with wrapping add/subtract/multiply in the current backend. This is a deliberate Hertz semantic difference, not a Python-compatible optimization. A future arbitrary-precision type must be separately specified and implemented.
 
-## Open questions
-- Variance and bounds for generics.
-- Protocol runtime checks.
-- Nullability and None behavior.
-- Integer overflow semantics.
-- Mutability and alias analysis.
-- Ownership model for native values.
-- How overloads and decorators affect compiled signatures.
+## Dynamic interoperability
+
+There is no CPython object representation, `PyObject` bridge, or CPython extension loading in v0.0.3. Future native interop must use an explicit, versioned ABI for CPython-independent libraries. It must specify ownership, allocation, error propagation, callbacks, threading and versioning.
+
+## Deferred type-system work
+
+Generic constraints, overload resolution, flow-sensitive narrowing, complete definite-assignment analysis, module/class scopes, closures, type stubs, structural protocols, union narrowing and broad inference remain future work. They must not be inferred from the existence of the initial type algebra.

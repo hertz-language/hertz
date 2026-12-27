@@ -1,17 +1,12 @@
 [package]
-name = "hertz"
+name = "hertz-runtime"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Experimental Hertz language toolchain status CLI"
-
-[[bin]]
-name = "hertz"
-path = "src/main.rs"
-
-[dependencies]
 
 [lints]
 workspace = true
+
+[dependencies]

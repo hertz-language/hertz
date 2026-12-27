@@ -2,20 +2,129 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, staging, develop]
+    branches: [main, staging, develop, feat/v0.0.3-rust-native-toolchain, feat/v0.0.4-foundations, work/v0.0.4-hz-cli]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: hertz-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  rust:
-    runs-on: ubuntu-latest
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            toolchain: 1.100.1
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            toolchain: 1.100.1-x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate compatibility matrix and mandatory standard-library inventory
+        run: python3 scripts/validate_task_inventory.py
+      - name: Validate changelog and release tag mapping
+        run: python3 scripts/validate_changelog.py
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: ${{ matrix.target }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils libc6-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
-      - run: cargo build --workspace --release
+      - run: cargo build --workspace --release --target ${{ matrix.target }}
+      - name: Rust-native frontend smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ./target/${{ matrix.target }}/release/hz doctor
+          ./target/${{ matrix.target }}/release/hz parse examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz check examples/hello.hz
+          set +e
+          ./target/${{ matrix.target }}/release/hz run examples/hello.hz
+          status=$?
+          set -e
+          test "$status" -eq 42
+          if ldd examples/hello.hz-bin | grep -qi python; then
+            echo "Unexpected CPython dependency in native executable" >&2
+            exit 1
+          fi
+      - name: Rust-native compiler smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          & "./target/${{ matrix.target }}/release/hz.exe" doctor
+          & "./target/${{ matrix.target }}/release/hz.exe" parse examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hz.exe" check examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hz.exe" run examples/hello.hz
+          $programExitCode = $LASTEXITCODE
+          if ($programExitCode -ne 42) { throw "Windows native execution smoke test failed: $programExitCode" }
+          $LASTEXITCODE = 0
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
+      - name: Package and verify Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist verify
+          cp target/${{ matrix.target }}/release/hz dist/hz
+          tar -czf hz-linux-x86_64.tar.gz -C dist hz
+          sha256sum hz-linux-x86_64.tar.gz > hz-linux-x86_64.tar.gz.sha256
+          sha256sum -c hz-linux-x86_64.tar.gz.sha256
+          tar -xzf hz-linux-x86_64.tar.gz -C verify
+          chmod +x verify/hz
+          ./verify/hz doctor
+          set +e
+          ./verify/hz run examples/hello.hz
+          status=$?
+          set -e
+          test "$status" -eq 42
+          ldd examples/hello.hz-bin | tee dependencies.txt
+          if grep -qi python dependencies.txt; then
+            echo "Unexpected CPython dependency in packaged executable" >&2
+            exit 1
+          fi
+          ldd verify/hz | tee compiler-dependencies.txt
+          if grep -qi python compiler-dependencies.txt; then
+            echo "Unexpected CPython dependency in Hertz compiler" >&2
+            exit 1
+          fi
+          test "$(tar -tzf hz-linux-x86_64.tar.gz)" = "hz"
+      - name: Package and verify Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist, verify | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/hz.exe" "dist/hz.exe"
+          Push-Location dist
+          Compress-Archive -Path hz.exe -DestinationPath ../hz-windows-x86_64.zip -Force
+          Pop-Location
+          (Get-FileHash "hz-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLower() + "  hz-windows-x86_64.zip" | Set-Content hz-windows-x86_64.zip.sha256
+          $expected = (Get-Content hz-windows-x86_64.zip.sha256).Split(' ')[0]
+          $actual = (Get-FileHash hz-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Windows archive checksum mismatch" }
+          Expand-Archive -Path hz-windows-x86_64.zip -DestinationPath verify -Force
+          $PSNativeCommandUseErrorActionPreference = $false
+          & "./verify/hz.exe" doctor
+          & "./verify/hz.exe" run examples/hello.hz
+          $programExitCode = $LASTEXITCODE
+          if ($programExitCode -ne 42) { throw "Packaged Windows executable smoke test failed: $programExitCode" }
+          $LASTEXITCODE = 0
+          $dependencies = (& dumpbin /DEPENDENTS examples/hello.hz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in packaged executable" }
+          $compilerFiles = @(Get-ChildItem verify -Recurse -File)
+          if ($compilerFiles.Count -ne 1 -or $compilerFiles[0].Name -ne "hz.exe") { throw "Unexpected file in Windows compiler archive" }
+          $compilerDependencies = (& dumpbin /DEPENDENTS verify/hz.exe | Out-String)
+          if ($compilerDependencies -match "python") { throw "Unexpected CPython dependency in Hertz compiler" }

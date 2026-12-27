@@ -1,2 +1,2 @@
-fn main():
-    let enabled: bool = 42
+def main() -> None:
+    enabled: bool = 42

@@ -1,13 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/hertz-cli"]
+members = ["crates/hz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir", "crates/hertz-runtime"]
+default-members = ["crates/hz-cli", "crates/hertz-parser", "crates/hertz-types", "crates/hertz-semantic", "crates/hertz-codegen", "crates/hertz-linker", "crates/hertz-diagnostics", "crates/hertz-mir", "crates/hertz-runtime"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.4"
 edition = "2024"
 license = "UNLICENSED"
 repository = "https://github.com/hertz-language/hertz"
-rust-version = "1.85"
+rust-version = "1.98"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
