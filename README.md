@@ -4,7 +4,7 @@
 
 Hertz is an experimental statically checked, native-compilation language project. Hertz source uses a Rust parser configured for Python 3.14 grammar and `.hz` files. The v0.0.2 release used a Python AST frontend and C bootstrap backend. The v0.0.3 development branch is migrating parsing, semantic checking, native code generation and linking to Rust.
 
-> **Development status: v0.0.3 release candidate in validation.** The published v0.0.2 release remains the older Python/C bootstrap. The v0.0.3 branch has a Rust-native parser, restricted static checker, Cranelift backend, and Linux/Windows x86_64 linker implementations. Release publication is gated on the final hosted Linux and Windows build, link, run, and packaged-archive tests. Hertz is not a complete Python-compatible implementation.
+> **Development status: v0.0.3 published.** Download the [Hertz v0.0.3 release](https://github.com/hertz-language/hertz/releases/tag/v0.0.3) for Linux x86_64 and Windows x86_64. The published v0.0.2 release remains the older Python/C bootstrap. The v0.0.3 branch has a Rust-native parser, restricted static checker, Cranelift backend, and Linux/Windows x86_64 linker implementations. Release publication is gated on the final hosted Linux and Windows build, link, run, and packaged-archive tests. Hertz is not a complete Python-compatible implementation.
 
 ## Install a prebuilt CLI
 

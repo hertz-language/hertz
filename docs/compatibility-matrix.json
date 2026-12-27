@@ -249,7 +249,7 @@
         "binutils",
         "glibc development startup objects"
       ],
-      "ci_status": "pending-final-release-run"
+      "ci_status": "passed-release-run-52075641888"
     },
     {
       "target": "x86_64-pc-windows-msvc",
@@ -259,7 +259,7 @@
         "Windows SDK",
         "kernel32.lib"
       ],
-      "ci_status": "pending-final-release-run"
+      "ci_status": "passed-release-run-52075641888"
     }
   ],
   "runtime": {

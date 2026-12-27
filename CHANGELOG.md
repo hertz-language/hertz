@@ -24,4 +24,5 @@ All notable Hertz changes are recorded here.
 - The parser is an upstream Rust parser adapter, not yet a Hertz-owned parser.
 
 ### Release status
-- Release candidate. The tag-triggered GitHub Release is published only after the exact v0.0.3 commit passes Linux and Windows CI and packaged-archive verification.
+- Published as [GitHub Release v0.0.3](https://github.com/hertz-language/hertz/releases/tag/v0.0.3) on 2026-12-27.
+- Includes Linux x86_64 and Windows x86_64 archives, each with a SHA-256 sidecar.
