@@ -82,12 +82,12 @@
 
 - [-] Add `hertz-codegen` crate with a Cranelift object emitter; backend abstraction and complete lowering remain pending.
 - [x] Select Cranelift as the initial native backend candidate and document the provisional decision in ADR 017.
-- [-] Generate native object code directly from typed semantic IR for a restricted integer/bool function subset; MIR integration and full language lowering remain pending.
+- [-] Generate native object code directly from typed semantic IR for integer/bool functions, locals, assignments, direct calls, comparisons, if/else and while; MIR integration and full language lowering remain pending.
 - [ ] Implement native lowering for every feature claimed as executable in the v0.0.3 compatibility matrix.
 - [ ] Implement target ABI/calling conventions and runtime symbol resolution.
-- [ ] Implement object-file generation and platform linker integration for Linux x86_64 and Windows x86_64.
+- [-] Implement native object-file generation for a restricted integer/bool subset on the host platform; platform linker integration for Linux x86_64 and Windows x86_64 remains pending.
 - [ ] Support debug and release build profiles.
-- [ ] Add native artifact validation and execution tests.
+- [-] Add native object artifact validation tests; executable validation and execution tests remain pending.
 - [ ] Remove `CC`/GCC/Clang requirement from normal Hertz builds.
 - [ ] Verify no C source is generated or compiled in the normal build pipeline.
 
@@ -136,7 +136,7 @@
 ## 10. CLI and distribution — RELEASE BLOCKER
 
 - [ ] Finalize CLI commands: `new`, `init`, `parse`, `check`, `build`, `run`, `test`, `fmt`, `lint`, `add`, `remove`, `install`, `update`, `doc`, `lsp`, `clean`, `doctor`, `version`.
-- [ ] Ensure command behavior and exit codes are documented and tested.
+- [-] Document and test `parse`, `check`, and experimental `object`; remaining CLI commands and exit-code contracts remain pending.
 - [ ] Build standalone Linux x86_64 distribution.
 - [ ] Build standalone Windows x86_64 distribution.
 - [ ] Include required Hertz runtime/stdlib/tooling assets or bundle them into the executable where appropriate.
@@ -194,5 +194,8 @@
 | 2026-12-27 | Verified both `parse` and `check` without Python on PATH | Cross-platform CLI integration tests | Passed locally on Linux; Windows CI evidence pending |
 | 2026-12-27 | Corrected integer true-division typing and added regression coverage | Semantic checker test; Cranelift rejects unsupported division/modulo lowering | Passed |
 | 2026-12-27 | Expanded parser/check no-Python-path tests to Windows CI | CLI integration tests no longer Unix-gated | Local Linux pass; Windows runner pending |
+| 2026-12-27 | Connected Rust parser, semantic checker and Cranelift object emitter through `hertz object` | End-to-end source-to-object test and CLI test with empty PATH and no `CC` | Passed locally on Linux; Windows CI pending |
+| 2026-12-27 | Extended Cranelift lowering to locals, assignments, comparisons, if/else and while loops | Backend control-flow object tests and end-to-end source-to-object fixture | Passed locally on Linux; runtime execution and Windows CI pending |
+| 2026-12-27 | Extended Cranelift lowering to locals, assignments, comparisons, if/else and while loops | Backend control-flow object tests and end-to-end source-to-object fixture | Passed locally on Linux; runtime execution and Windows CI pending |
 | 2026-12-27 | Documented provisional compiler architecture and capability matrix | `docs/17-v0.0.3-rust-native-architecture.md`, `docs/05-compiler-architecture.md`, `docs/COMPATIBILITY-MATRIX.md` | Updated |
 

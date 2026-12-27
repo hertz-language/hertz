@@ -7,7 +7,7 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 | Feature | Rust parser | Rust type checker | Cranelift lowering | Runtime/linker | Status |
 |---|---|---|---|---|---|
 | Python 3.14 module grammar | Adapter backed by Ruff parser; fixture coverage only | N/A | N/A | N/A | Partial; conformance corpus pending |
-| `int` / `bool` types | Parsed | Custom HIR checker | Function arguments, integer/bool literals, addition/subtraction/multiplication; division and modulo are explicitly rejected pending exact semantics | No Hertz runtime; object only | Partial prototype |
+| `int` / `bool` types | Parsed | Custom HIR checker | Function arguments, integer/bool literals, arithmetic add/subtract/multiply, comparisons, local variables, direct calls, if/else and while; division and modulo explicitly rejected | No Hertz runtime; object only | Partial prototype |
 | `float` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
 | `str` / `bytes` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
 | Typed functions | Parsed | HIR checker | Scalar function signatures | Object generation only | Partial prototype |
@@ -27,9 +27,10 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 |---|---:|---:|---|
 | `hertz parse` | No | No | Integration test runs parser with empty PATH |
 | `hertz check` | No | No | Rust parser + limited typed semantic IR; tested with empty PATH |
+| `hertz object` | No | No | Rust parser + semantic IR + Cranelift object emission; tested with empty PATH and no `CC` |
 | `hertz compile` | Yes | Yes | Legacy Python frontend emits C and invokes `CC` |
 | `hertz run` | Yes | Yes | Legacy compile-then-run path |
-| Cranelift object prototype | No | No for object emission | `hertz-codegen` unit test |
+| Cranelift object prototype / `hertz object` | No | No for object emission | Source-to-object end-to-end unit and CLI tests |
 | Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified |
 
 ## Python ecosystem package matrix

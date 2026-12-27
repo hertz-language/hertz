@@ -45,7 +45,8 @@ On the v0.0.3 development branch, `hertz parse` uses a Rust-native parser adapte
 
 - `hertz parse file.hz` parses the selected Python 3.14 grammar without claiming executable support.
 - `hertz check file.hz` parses and checks the currently supported Hertz static semantics.
-- `hertz compile file.hz` emits `file.hertz-bin` as a native executable.
+- `hertz object file.hz` emits a Cranelift native object (`.o` on Linux, `.obj` on Windows) for the restricted typed integer/bool subset. It does not link an executable.
+- `hertz compile file.hz` emits `file.hertz-bin` through the legacy bootstrap backend.
 - `hertz run file.hz` compiles and executes that native artifact.
 - `hertz status` shows the compiler/runtime boundary.
 
@@ -56,7 +57,7 @@ On the v0.0.3 development branch, `hertz parse` uses a Rust-native parser adapte
 - Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
 - `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
 - `hertz check` uses the Rust parser and typed semantic frontend for its supported subset. `hertz compile` and `hertz run` still require the temporary Python 3.14 frontend on this development branch. Generated executables do not embed, link, bundle, or invoke CPython.
-- A Cranelift object-code prototype exists for a narrow integer/bool function subset, but the end-to-end compile/run commands still use the bootstrap C11 code generator.
+- `hertz object` now runs the Rust parser, source-to-HIR lowering, strict type checker and Cranelift object emitter without Python or a C compiler for a narrow integer/bool function subset. It does not link or run the object; `hertz compile` and `hertz run` still use the bootstrap C11 code generator.
 
 ## Runtime independence check
 

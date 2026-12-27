@@ -189,3 +189,32 @@ fn rust_native_check_does_not_require_python_on_path() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("Rust-native semantic check passed"));
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn rust_native_object_command_compiles_without_python_or_c_compiler() {
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(
+        &path,
+        "def main(limit: int) -> int:\n    result: int = 0\n    if limit > 0:\n        result = limit\n    else:\n        result = 1\n    index: int = 0\n    while index < result:\n        index = index + 1\n    return index\n",
+    )
+    .unwrap();
+
+    let output = Command::new(hertz())
+        .arg("object")
+        .arg(&path)
+        .env("PATH", "")
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC")
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let object_path = path.with_extension(if cfg!(windows) { "obj" } else { "o" });
+    assert!(object_path.is_file(), "expected {}", object_path.display());
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -93,7 +93,8 @@ fn usage() {
     println!(
         "  hertz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
     );
-    println!("  hertz compile <file.py|file.hz>  Produce a native executable");
+    println!("  hertz object <file.py|file.hz>   Produce a native object file with Cranelift");
+    println!("  hertz compile <file.py|file.hz>  Produce a native executable (bootstrap path)");
     println!("  hertz run <file.py|file.hz>      Compile, then execute the native artifact");
     println!("  hertz version");
     println!("  hertz status");
@@ -142,6 +143,32 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("hertz: error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("object") => {
+            if args.len() < 2 {
+                eprintln!("error: missing source file");
+                usage();
+                return ExitCode::from(2);
+            }
+            let source_path = Path::new(&args[1]);
+            let source = match fs::read_to_string(source_path) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("hertz: cannot read {}: {error}", source_path.display());
+                    return ExitCode::FAILURE;
+                }
+            };
+            let output_path = source_path.with_extension(if cfg!(windows) { "obj" } else { "o" });
+            match hertz_codegen::compile_source_to_object(&source, &output_path) {
+                Ok(()) => {
+                    println!("Native object: {}", output_path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("hertz: code generation failed: {error}");
                     ExitCode::FAILURE
                 }
             }
