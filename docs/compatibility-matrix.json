@@ -4,7 +4,10 @@
   "status": "experimental-prototype",
   "source": {
     "canonical_extension": ".hz",
-    "accepted_extensions": [".hz", ".py"],
+    "accepted_extensions": [
+      ".hz",
+      ".py"
+    ],
     "grammar_reference": "Python 3.14",
     "parser": "ruff_python_parser 0.0.25",
     "parser_mode": "module",
@@ -27,30 +30,242 @@
     }
   },
   "features": [
-    {"feature": "module grammar parsing", "parsed": "partial-python-3.14-grammar", "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Ruff parser adapter; representative fixtures; not a Hertz-owned parser or full differential conformance suite."},
-    {"feature": "annotated scalar functions", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Same-module functions with supported int/bool signatures."},
-    {"feature": "int", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Signed 64-bit two's-complement wrapping arithmetic; not Python arbitrary precision."},
-    {"feature": "bool", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Strict boolean values; no Python truthiness."},
-    {"feature": "local variables and assignment", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Annotated scalar locals and assignment."},
-    {"feature": "direct function calls", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Direct calls to functions declared in the same module; positional arguments."},
-    {"feature": "integer arithmetic", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Addition, subtraction, multiplication. Division and modulo are not lowered."},
-    {"feature": "scalar comparisons", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Supported compatible scalar comparisons produce bool."},
-    {"feature": "if/else", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Strict bool conditions."},
-    {"feature": "while", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "Strict bool conditions."},
-    {"feature": "main entrypoint", "parsed": true, "type_checked": true, "lowered": true, "runtime_supported": true, "notes": "main() -> int, no parameters; result becomes process exit code."},
-    {"feature": "float", "parsed": true, "type_checked": "type-algebra-only", "lowered": false, "runtime_supported": false, "notes": "No native float lowering."},
-    {"feature": "str/bytes", "parsed": true, "type_checked": "type-algebra-only", "lowered": false, "runtime_supported": false, "notes": "No native string/bytes representation."},
-    {"feature": "collections", "parsed": true, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not implemented."},
-    {"feature": "classes/objects", "parsed": true, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not implemented."},
-    {"feature": "imports/modules", "parsed": true, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "No module graph or import resolution."},
-    {"feature": "exceptions", "parsed": true, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not executable."},
-    {"feature": "async/generators/comprehensions", "parsed": true, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not executable."},
-    {"feature": "standard library", "parsed": false, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "No Hertz standard library in this release."},
-    {"feature": "package manager", "parsed": false, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not implemented."},
-    {"feature": "formatter/linter/test runner/LSP", "parsed": false, "type_checked": false, "lowered": false, "runtime_supported": false, "notes": "Not implemented."}
+    {
+      "feature": "module grammar parsing",
+      "parsed": "partial-python-3.14-grammar",
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Ruff parser adapter; representative fixtures; not a Hertz-owned parser or full differential conformance suite.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "annotated scalar functions",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Same-module functions with supported int/bool signatures.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "int",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Signed 64-bit two's-complement wrapping arithmetic; not Python arbitrary precision.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "bool",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict boolean values; no Python truthiness.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "local variables and assignment",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Annotated scalar locals and assignment.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "direct function calls",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Direct calls to functions declared in the same module; positional arguments.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "integer arithmetic",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Addition, subtraction, multiplication. Division and modulo are not lowered.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "scalar comparisons",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Supported compatible scalar comparisons produce bool.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "if/else",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict bool conditions.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "while",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict bool conditions.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "main entrypoint",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "main() -> int, no parameters; result becomes process exit code. Uses host process startup/exit APIs; this is not a general Hertz runtime.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "float",
+      "parsed": true,
+      "type_checked": "type-algebra-only",
+      "lowered": false,
+      "notes": "No native float lowering.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "str/bytes",
+      "parsed": true,
+      "type_checked": "type-algebra-only",
+      "lowered": false,
+      "notes": "No native string/bytes representation.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "collections",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "classes/objects",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "imports/modules",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "No module graph or import resolution.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "exceptions",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not executable.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "async/generators/comprehensions",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not executable.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "standard library",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "No Hertz standard library in this release.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "package manager",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "formatter/linter/test runner/LSP",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    }
   ],
   "targets": [
-    {"target": "x86_64-unknown-linux-gnu", "linker": "GNU ld", "prerequisites": ["binutils", "glibc development startup objects"], "ci_status": "pending-final-release-run"},
-    {"target": "x86_64-pc-windows-msvc", "linker": "MSVC link.exe", "prerequisites": ["Visual Studio Build Tools", "Windows SDK", "kernel32.lib"], "ci_status": "pending-final-release-run"}
-  ]
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "linker": "GNU ld",
+      "prerequisites": [
+        "binutils",
+        "glibc development startup objects"
+      ],
+      "ci_status": "pending-final-release-run"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "linker": "MSVC link.exe",
+      "prerequisites": [
+        "Visual Studio Build Tools",
+        "Windows SDK",
+        "kernel32.lib"
+      ],
+      "ci_status": "pending-final-release-run"
+    }
+  ],
+  "runtime": {
+    "general_purpose_hertz_runtime": false,
+    "native_process_entrypoint": "platform startup and exit APIs only",
+    "standard_library": false,
+    "notes": "Native executable subset runs as a host process; no general Hertz runtime services are implemented in v0.0.3."
+  }
 }
