@@ -99,9 +99,16 @@ pub fn check_environment() -> Result<String, LinkError> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
         let linker = std::env::var_os("HERTZ_LINKER").unwrap_or_else(|| "link.exe".into());
-        Command::new(&linker).arg("/?").output().map_err(|error| {
+        let version = Command::new(&linker).arg("/?").output().map_err(|error| {
             LinkError::ToolUnavailable(format!("cannot start MSVC linker: {error}"))
         })?;
+        if !version.status.success() {
+            let stderr = String::from_utf8_lossy(&version.stderr);
+            return Err(LinkError::ToolUnavailable(format!(
+                "MSVC linker did not report a usable version: {}",
+                stderr.trim()
+            )));
+        }
         let kernel32 = find_kernel32_import_library()?;
         Ok(format!(
             "Windows x86_64 linker ready\nMSVC linker: {}\nWindows SDK import library: {}",

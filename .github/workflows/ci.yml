@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: hertz-ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     name: Test (${{ matrix.os }})
@@ -22,6 +25,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Validate machine-readable compatibility matrix
+        run: node -e "JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json', 'utf8'))"
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ matrix.toolchain }}

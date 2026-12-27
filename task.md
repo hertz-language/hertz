@@ -51,7 +51,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 ## 2. Release documentation and distribution
 - [x] Define the v0.0.3 scope and explicitly defer non-release capabilities.
 - [x] Update architecture decision and semantic subset documentation.
-- [x] Add machine-readable `docs/compatibility-matrix.json`.
+- [x] Add machine-readable `docs/compatibility-matrix.json` and validate it in CI/release workflows.
 - [x] Add Linux and Windows installation instructions.
 - [x] Align README and human-readable compatibility matrix with the documented implementation scope.
 - [x] Add `CHANGELOG.md` release notes and exact known limitations.
@@ -109,4 +109,5 @@ These are retained as future work. They must not be represented as implemented o
 | 2026-12-27 | Added `hertz doctor` | Platform-specific linker/CRT/SDK prerequisite checks | Implemented; Linux local verification and Windows CI test |
 | 2026-12-27 | Added release scope, install guide, changelog and capability matrix | `docs/19-v0.0.3-release-scope.md`, `docs/INSTALL.md`, `CHANGELOG.md`, `docs/compatibility-matrix.json` | Implemented; final CI pending |
 | 2026-12-27 | Removed obsolete standalone Python stack-machine interpreter and bytecode sample | Deleted tracked `interpreter.py` and `test.hertz`; current examples use Python-syntax `.hz` | Removed from repository |
-| 2026-12-27 | Rewrote language/type/runtime docs to distinguish v0.0.3 prototype from future runtime architecture | `docs/02`, `03`, `04`, `15`, `ROADMAP.md` | Updated; final consistency review pending |
+| 2026-12-27 | Rewrote language/type/runtime docs to distinguish v0.0.3 prototype from future runtime architecture | `docs/02`, `03`, `04`, `15`, `ROADMAP.md` | Updated |
+| 2026-12-27 | Added CI validation for the JSON capability matrix and latest-commit concurrency | Node JSON parse step; CI concurrency group cancels superseded runs on the same ref | Workflow updated; latest run pending |
