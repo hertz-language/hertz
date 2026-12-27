@@ -4,7 +4,7 @@ members = ["crates/hertz-cli"]
 default-members = ["crates/hertz-cli"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
 license = "UNLICENSED"
 repository = "https://github.com/hertz-language/hertz"

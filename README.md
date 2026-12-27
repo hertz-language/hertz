@@ -6,16 +6,24 @@ Hertz is an experimental statically checked, native-compilation language project
 
 > **Status: experimental v0.0.1.** Python grammar parsing is broad; executable semantic support is limited. This release is not a drop-in Python implementation, does not execute arbitrary Python programs, and does not yet contain a self-hosted parser, LLVM/Cranelift backend, or general-purpose Hertz runtime.
 
-## Quick start
+## Install a prebuilt CLI
 
-Requirements: Rust, Python 3.14 (compiler-time parser), and a C11 compiler (`cc`, GCC or Clang).
+Download the matching archive from the [GitHub Releases](https://github.com/hertz-language/hertz/releases) page:
+
+- Linux x86_64: `hertz-linux-x86_64.tar.gz`
+- Windows x86_64: `hertz-windows-x86_64.zip`
+
+Extract the archive and keep `hertz` (or `hertz.exe`) beside `python_frontend.py`. Add that directory to your `PATH` to invoke `hertz` from any project. The CLI does not require Rust to be installed.
+
+**Compiler prerequisites:** Python 3.14 and a C11 compiler are still required to parse/check/compile Hertz source. Install GCC/Clang on Linux (`build-essential` on Ubuntu); on Windows install MinGW-w64 GCC and ensure `gcc` is on `PATH`. You can override the Python executable with `HERTZ_PYTHON` and the C compiler with `CC`.
+
+## Build from source
 
 ```bash
 cargo build --release
 ./target/release/hertz parse examples/hello.hz
 ./target/release/hertz check examples/hello.hz
 ./target/release/hertz compile examples/hello.hz
-./examples/hello.hertz-bin
 ./target/release/hertz run examples/hello.hz
 ```
 

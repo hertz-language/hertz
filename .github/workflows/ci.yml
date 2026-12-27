@@ -7,26 +7,58 @@ on:
 permissions:
   contents: read
 jobs:
-  compiler:
-    runs-on: ubuntu-latest
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            toolchain: stable
+          - os: windows-latest
+            target: x86_64-pc-windows-gnu
+            toolchain: stable-x86_64-pc-windows-gnu
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: ${{ matrix.target }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - name: Install native compiler
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
+      - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y build-essential
       - name: Verify Python frontend
         run: python -m py_compile crates/hertz-cli/src/python_frontend.py
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
-      - run: cargo build --workspace --release
-      - name: Native smoke test
+      - run: cargo build --workspace --release --target ${{ matrix.target }}
+      - name: Native compiler smoke test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CC: gcc
         run: |
-          ./target/release/hertz check examples/hello.hz
-          ./target/release/hertz run examples/hello.hz
+          ./target/${{ matrix.target }}/release/hertz check examples/hello.hz
+          ./target/${{ matrix.target }}/release/hertz run examples/hello.hz
+      - name: Native compiler smoke test (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CC: gcc
+        shell: pwsh
+        run: |
+          & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz

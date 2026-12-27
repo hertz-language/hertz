@@ -7,10 +7,24 @@ use std::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn python() -> String {
-    env::var("HERTZ_PYTHON").unwrap_or_else(|_| "python3".to_owned())
+    env::var("HERTZ_PYTHON").unwrap_or_else(|_| {
+        if cfg!(windows) {
+            "python".to_owned()
+        } else {
+            "python3".to_owned()
+        }
+    })
 }
 
 fn helper_path() -> PathBuf {
+    if let Ok(executable) = env::current_exe() {
+        if let Some(directory) = executable.parent() {
+            let bundled = directory.join("python_frontend.py");
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("python_frontend.py")

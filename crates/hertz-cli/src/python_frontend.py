@@ -315,7 +315,8 @@ def compile_source(source_path: Path, mode: str) -> int:
         return 0
     cc = shutil.which(os.environ.get("CC", "cc"))
     if not cc: raise HertzError("native C compiler 'cc' not found (install build-essential or set CC)")
-    out = source_path.with_name(source_path.stem + ".hertz-bin")
+    suffix = ".hertz-bin.exe" if os.name == "nt" else ".hertz-bin"
+    out = source_path.with_name(source_path.stem + suffix)
     with tempfile.TemporaryDirectory(prefix="hertz-") as td:
         cfile = Path(td) / "program.c"; cfile.write_text(c_source, encoding="utf-8")
         result = subprocess.run([cc, "-std=c11", "-O2", str(cfile), "-o", str(out)], text=True, capture_output=True)
