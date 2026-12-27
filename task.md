@@ -37,7 +37,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Windows x86_64 MSVC linker + Windows SDK `kernel32.lib` implementation.
 - [x] `main() -> int` native process entrypoint contract.
 - [x] `hertz doctor` checks host linker and SDK prerequisites.
-- [ ] Windows hosted release build, native link/run and dependency inspection pass on the latest commit.
+- [-] Windows hosted run `52075141401` exposed an `hertz doctor` false negative: MSVC `link.exe /?` prints help but exits with status 1. Fix now validates the Microsoft linker banner instead; rerun required.
 - [ ] Confirm the Linux and Windows executable dependency reports contain no CPython dependency.
 
 ### Toolchain independence
@@ -114,3 +114,4 @@ These are retained as future work. They must not be represented as implemented o
 | 2026-12-27 | Added CI validation for the JSON capability matrix and latest-commit concurrency | Node JSON parse step; CI concurrency group cancels superseded runs on the same ref | Workflow updated; latest run pending |
 | 2026-12-27 | Separated native execution from general runtime services in the compatibility schema | JSON matrix now has distinct `native_execution`, `runtime_services`, and `standard_library_supported` fields | Updated; CI validation pending |
 | 2026-12-27 | Made installation guide independently usable from the binary archives | Linux shell and Windows PowerShell sample creation, compile and exit-code verification | Updated |
+| 2026-12-27 | Fixed Windows `hertz doctor` false negative | Hosted CI proved `link.exe /?` returns status 1 despite printing valid Microsoft linker help; doctor now validates the Microsoft banner instead | Fix pushed locally; Windows CI rerun pending |

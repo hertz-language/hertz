@@ -102,11 +102,18 @@ pub fn check_environment() -> Result<String, LinkError> {
         let version = Command::new(&linker).arg("/?").output().map_err(|error| {
             LinkError::ToolUnavailable(format!("cannot start MSVC linker: {error}"))
         })?;
-        if !version.status.success() {
-            let stderr = String::from_utf8_lossy(&version.stderr);
+        // `link.exe /?` prints its banner/help and commonly exits with status 1.
+        // Verify the tool identity from its output instead of treating that
+        // documented help exit code as a linker failure.
+        let banner = format!(
+            "{}{}",
+            String::from_utf8_lossy(&version.stdout),
+            String::from_utf8_lossy(&version.stderr)
+        );
+        if !banner.to_ascii_lowercase().contains("microsoft") {
             return Err(LinkError::ToolUnavailable(format!(
-                "MSVC linker did not report a usable version: {}",
-                stderr.trim()
+                "the selected executable did not identify itself as the Microsoft linker: {}",
+                banner.trim()
             )));
         }
         let kernel32 = find_kernel32_import_library()?;
