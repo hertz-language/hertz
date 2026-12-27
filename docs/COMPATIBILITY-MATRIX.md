@@ -1,67 +1,48 @@
-# Hertz v0.0.3 language capability matrix
+# Hertz v0.0.3 compatibility matrix
 
-This matrix distinguishes syntax acceptance from static semantics, lowering, runtime behavior and package compatibility. A feature is supported for execution only when every required column is verified.
+This document is the human-readable view of [`compatibility-matrix.json`](compatibility-matrix.json), which is the machine-readable source of truth. It separates grammar parsing, static checking, native lowering, runtime execution, standard-library availability, and Python package interoperability.
 
-## Compiler capability status (development branch)
+## Supported native executable subset
 
-| Feature | Rust parser | Rust type checker | Cranelift lowering | Runtime/linker | Status |
-|---|---|---|---|---|---|
-| Python 3.14 module grammar | Rust adapter backed by Ruff parser; representative fixture coverage | N/A | N/A | N/A | Partial; conformance corpus pending |
-| `int` / `bool` types | Parsed | Custom HIR checker | Function arguments, integer/bool literals, arithmetic add/subtract/multiply, comparisons, local variables, direct calls, if/else and while; division and modulo explicitly rejected | No Hertz runtime; object only | Partial prototype |
-| `float` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
-| `str` / `bytes` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
-| Typed functions | Parsed | HIR checker | Scalar function signatures | Object generation only | Partial prototype |
-| Function calls | Parsed | HIR checker | Direct calls in expressions | Object generation only | Partial prototype |
-| Local variables / assignment | Parsed | HIR checker | Not yet | Not yet | Not executable |
-| Branches / loops | Parsed | Basic branch/loop HIR checks | Not yet | Not yet | Not executable |
-| Collections / classes / generics | Parsed | Type algebra foundations only | Not yet | Not yet | Not executable |
-| Exceptions / async / generators | Parsed where grammar supports them | Not implemented | Not implemented | Not implemented | Not executable |
-| Imports / module graph | Parsed | Not implemented | Not implemented | Not implemented | Not executable |
-| Standard library | Parsed | Not implemented | Not implemented | Not implemented | Not implemented |
-| Package manager | N/A | N/A | N/A | Not implemented | Not implemented |
-| LSP / formatter / test runner | N/A | N/A | N/A | Not implemented | Not implemented |
+| Feature | Parsed | Type checked | Lowered | Executed |
+|---|---:|---:|---:|---:|
+| Python 3.14 grammar through pinned Ruff parser | Partial / fixture-tested | N/A | N/A | N/A |
+| Annotated `int` / `bool` functions | Yes | Yes | Yes | Yes |
+| Annotated local variables and assignment | Yes | Yes | Yes | Yes |
+| Same-module direct function calls | Yes | Yes | Yes | Yes |
+| Integer `+`, `-`, `*` | Yes | Yes | Yes | Yes |
+| Supported scalar comparisons | Yes | Yes | Yes | Yes |
+| `if` / `else`, `while` | Yes | Yes | Yes | Yes |
+| `main() -> int` entrypoint | Yes | Yes | Yes | Yes |
+| `float`, `str`, `bytes` | Yes | Partial type algebra only | No | No |
+| Collections, classes, imports, exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No |
+| I/O and standard library | No API contract | No | No | No |
+| Package manager, formatter, LSP, test runner | N/A | N/A | N/A | No |
 
-## Toolchain independence status
+“Parsed” means the parser accepts the syntax. It does not imply that the semantic checker understands it or that it can be compiled and executed.
 
-| Stage | Python required? | C compiler required? | Evidence |
-|---|---:|---:|---|
-| `hertz parse` | No | No | Integration test runs parser with empty PATH |
-| `hertz check` | No | No | Rust parser + limited typed semantic IR; tested with empty PATH |
-| `hertz object` | No | No | Rust parser + semantic IR + Cranelift object emission; tested with empty PATH and no `CC` |
-| `hertz compile` | No | No C compiler; Linux requires GNU ld + glibc development files; Windows requires MSVC link.exe + Windows SDK | Rust parser + semantic IR + Cranelift object + platform linker; Linux locally verified, Windows hosted CI pending |
-| `hertz run` | No | No C compiler; Linux requires GNU ld + glibc development files; Windows requires MSVC link.exe + Windows SDK | Rust-native compile + execute; Linux locally verified, Windows hosted CI pending |
-| Cranelift object prototype / `hertz object` | No | No for object emission | Source-to-object end-to-end unit and CLI tests |
-| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified; Windows hosted link/run and clean-machine installation pending |
+## Platform and toolchain matrix
 
-See `docs/18-v0.0.3-subset-semantics.md` for the current integer, boolean, float, string, evaluation-order and entrypoint contract.
+| Stage | Linux x86_64 | Windows x86_64 |
+|---|---|---|
+| Parser/checker/object emission | Rust-native; no Python or C compiler | Rust-native; no Python or C compiler |
+| Native linker | GNU `ld` + glibc startup objects | MSVC `link.exe` + Windows SDK `kernel32.lib` |
+| C compiler required | No | No |
+| Python/CPython required | No | No |
+| Runtime contract | System CRT startup + Hertz `main() -> int`; no general Hertz runtime | Generated `mainCRTStartup` calls Hertz `main()` then `ExitProcess`; no general Hertz runtime |
+| Hosted validation | Linux CI and local native run | Windows CI native link/run is the release gate |
 
-## Python ecosystem package matrix
+## Runtime and package compatibility
 
-No third-party Python package is considered compatible or executable through Hertz merely because its syntax parses. Package support requires exact package versions, platform evidence, import and API tests, runtime/ABI analysis and a recorded result.
+Hertz v0.0.3 does not claim compatibility with Python standard-library modules, third-party Python packages, or CPython native extensions. Package-level compatibility requires explicit versioned integration tests and ABI/runtime support. The package compatibility table is intentionally untested; see the JSON matrix for current details.
 
-| Category | Package | Version tested | Platform | Install | Import | Integration | Native extension | Notes |
-|---|---|---|---|---|---|---|---|---|
-| Scientific | NumPy | — | — | Not tested | Not tested | Not tested | — | |
-| Scientific | SciPy | — | — | Not tested | Not tested | Not tested | — | |
-| Data | Pandas | — | — | Not tested | Not tested | Not tested | — | |
-| Data | Polars | — | — | Not tested | Not tested | Not tested | — | |
-| ML | PyTorch | — | — | Not tested | Not tested | Not tested | — | |
-| ML | TensorFlow | — | — | Not tested | Not tested | Not tested | — | |
-| ML | JAX | — | — | Not tested | Not tested | Not tested | — | |
-| ML | Transformers | — | — | Not tested | Not tested | Not tested | — | |
-| ML | scikit-learn | — | — | Not tested | Not tested | Not tested | — | |
-| Backend | FastAPI | — | — | Not tested | Not tested | Not tested | — | |
-| Backend | Django | — | — | Not tested | Not tested | Not tested | — | |
-| Backend | Flask | — | — | Not tested | Not tested | Not tested | — | |
-| Backend | Pydantic | — | — | Not tested | Not tested | Not tested | — | |
-| Backend | SQLAlchemy | — | — | Not tested | Not tested | Not tested | — | |
-| HTTP | Requests | — | — | Not tested | Not tested | Not tested | — | |
-| HTTP | HTTPX | — | — | Not tested | Not tested | Not tested | — | |
-| Vision | OpenCV | — | — | Not tested | Not tested | Not tested | — | |
-| Imaging | Pillow | — | — | Not tested | Not tested | Not tested | — | |
-| Security | cryptography | — | — | Not tested | Not tested | Not tested | — | |
-| XML | lxml | — | — | Not tested | Not tested | Not tested | — | |
-| Cloud | Boto3 | — | — | Not tested | Not tested | Not tested | — | |
-| Database | PyMongo | — | — | Not tested | Not tested | Not tested | — | |
-| Testing | pytest | — | — | Not tested | Not tested | Not tested | — | |
-| Packaging | pip | — | — | Not tested | Not tested | Not tested | — | |
+## Semantic limitations
+
+- `int` is signed 64-bit two's-complement with wrapping arithmetic, not Python arbitrary precision.
+- Boolean conditions are strict `bool`; Python truthiness is not implemented.
+- Integer true division, floor division and modulo are not natively lowered.
+- `float`, strings, collections, I/O and imports are not executable.
+- The executable entrypoint is `main() -> int` with no parameters.
+- Unsupported constructs must produce a diagnostic; there is no Python, CPython, C, GCC or Clang fallback.
+
+See `18-v0.0.3-subset-semantics.md` for the exact subset contract and `19-v0.0.3-release-scope.md` for explicit exclusions.

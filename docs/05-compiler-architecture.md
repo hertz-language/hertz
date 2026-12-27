@@ -6,9 +6,11 @@ Source loading -> Rust-native Python 3.14 parser -> Hertz-owned source AST -> na
 
 ## v0.0.3 implementation state
 
-The workspace now contains separate `hertz-parser`, `hertz-types`, `hertz-semantic`, and `hertz-codegen` crates. The parser adapter uses a Rust-native grammar implementation configured for Python 3.14. Representative fixtures cover generic type parameters/defaults, type aliases, template strings, f-strings, comprehensions, async syntax, pattern matching and exception groups; this is not yet a full differential grammar conformance corpus. The type algebra and a small typed semantic IR/checker exist independently. The Cranelift prototype emits object files for a restricted integer/bool subset.
+The current release candidate connects `hertz-parser`, `hertz-semantic`, `hertz-codegen`, and `hertz-linker` into a Rust-native pipeline. The parser uses pinned Ruff Python parser crates configured for Python 3.14 grammar. The semantic frontend lowers a deliberately narrow source subset into a typed IR. Cranelift emits native object code for annotated integer/boolean functions, locals, assignments, direct calls, supported arithmetic/comparisons, branches, loops and returns.
 
-The parser, semantic checker, Cranelift backend and platform linker are now connected for a deliberately restricted executable subset. `hertz parse`, `check`, `object`, `compile` and `run` no longer invoke Python or generate C. The Linux x86_64 linker uses GNU ld with glibc startup objects. The Windows x86_64 linker uses MSVC `link.exe`, a generated `mainCRTStartup` wrapper, and the Windows SDK `kernel32.lib` import library. Linux link/run is locally verified; Windows link/run is configured for hosted CI verification. There is not yet a general-purpose Hertz runtime or import graph.
+Linux x86_64 linking uses GNU `ld` with glibc startup objects. Windows x86_64 linking uses MSVC `link.exe`, a generated `mainCRTStartup` wrapper, and the Windows SDK `kernel32.lib` import library. The executable entrypoint is `main() -> int` with no parameters. The compiler path does not invoke Python or generate C.
+
+This is not a general-purpose runtime or complete Python implementation. There is no Hertz standard library, import graph, object model, heap/GC, string/collection runtime, package manager, formatter, LSP or self-hosting in this milestone. The exact v0.0.3 release contract is documented in `19-v0.0.3-release-scope.md`; the machine-readable capability record is `compatibility-matrix.json`.
 
 ## Backend decision
 
@@ -22,4 +24,4 @@ Optimization candidates include constant folding, propagation, dead-code elimina
 
 ## Release honesty
 
-A parser adapter, type checker prototype, or object-code generator is not a complete native compiler. v0.0.3 must not be released until AST-to-HIR lowering, semantic checking, MIR verification, backend lowering, runtime/link integration, Python/C toolchain removal, cross-platform testing and clean-machine installation all pass.
+v0.0.3 is explicitly an experimental compiler prototype for the documented subset. It must not claim full Python compatibility or a general Hertz runtime. Release is gated on the exact Linux and Windows builds, tests, native link/run smoke tests, dependency inspection, and packaged-archive verification passing on the same commit.
