@@ -431,6 +431,7 @@ name = "hertz"
 version = "0.0.2"
 dependencies = [
  "hertz-codegen",
+ "hertz-linker",
  "hertz-parser",
  "hertz-semantic",
 ]
@@ -447,6 +448,14 @@ dependencies = [
  "hertz-semantic",
  "hertz-types",
  "object",
+ "tempfile",
+]
+
+[[package]]
+name = "hertz-linker"
+version = "0.0.2"
+dependencies = [
+ "hertz-codegen",
  "tempfile",
 ]
 

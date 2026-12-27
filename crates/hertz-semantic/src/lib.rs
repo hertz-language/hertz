@@ -169,12 +169,11 @@ pub fn check_module(module: &Module) -> Result<CheckedModule, Vec<Diagnostic>> {
                     .map(|p| (p.name.clone(), p.ty.clone()))
                     .collect(),
             ],
-            saw_return: false,
         };
-        checker.check_block(&function.body);
-        if function.returns != Type::None && !checker.saw_return {
+        let returns_on_all_paths = checker.check_block(&function.body);
+        if function.returns != Type::None && !returns_on_all_paths {
             checker.error(format!(
-                "function declares return type {} but has no return statement",
+                "not all control-flow paths return {}; function can reach its end",
                 function.returns
             ));
         }
@@ -195,7 +194,6 @@ struct FunctionChecker<'a> {
     signatures: &'a BTreeMap<String, FunctionSignature>,
     diagnostics: &'a mut Vec<Diagnostic>,
     scopes: Vec<BTreeMap<String, Type>>,
-    saw_return: bool,
 }
 impl FunctionChecker<'_> {
     fn error(&mut self, message: String) {
@@ -207,12 +205,18 @@ impl FunctionChecker<'_> {
     fn lookup(&self, name: &str) -> Option<&Type> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
-    fn check_block(&mut self, body: &[Statement]) {
+    fn check_block(&mut self, body: &[Statement]) -> bool {
+        let mut returns_on_all_paths = false;
         for statement in body {
-            self.check_statement(statement);
+            if returns_on_all_paths {
+                self.error("unreachable statement after unconditional return".into());
+                continue;
+            }
+            returns_on_all_paths = self.check_statement(statement);
         }
+        returns_on_all_paths
     }
-    fn check_statement(&mut self, statement: &Statement) {
+    fn check_statement(&mut self, statement: &Statement) -> bool {
         match statement {
             Statement::Let {
                 name,
@@ -233,6 +237,7 @@ impl FunctionChecker<'_> {
                 } else {
                     scope.insert(name.clone(), annotation.clone());
                 }
+                false
             }
             Statement::Assign { name, value } => {
                 let actual = self.check_expression(value);
@@ -243,9 +248,9 @@ impl FunctionChecker<'_> {
                     Some(_) => {}
                     None => self.error(format!("assignment to undeclared variable '{name}'")),
                 }
+                false
             }
             Statement::Return(value) => {
-                self.saw_return = true;
                 let actual = value
                     .as_ref()
                     .map_or(Type::None, |v| self.check_expression(v));
@@ -255,9 +260,11 @@ impl FunctionChecker<'_> {
                         self.expected_return
                     ));
                 }
+                true
             }
             Statement::Expression(value) => {
                 self.check_expression(value);
+                false
             }
             Statement::If {
                 condition,
@@ -270,10 +277,10 @@ impl FunctionChecker<'_> {
                 }
                 let before = self.scopes.last().cloned().unwrap_or_default();
                 self.scopes.push(before.clone());
-                self.check_block(then_body);
+                let then_returns = self.check_block(then_body);
                 let then_scope = self.scopes.pop().unwrap_or_default();
                 self.scopes.push(before.clone());
-                self.check_block(else_body);
+                let else_returns = self.check_block(else_body);
                 let else_scope = self.scopes.pop().unwrap_or_default();
                 let joined = before
                     .into_keys()
@@ -284,6 +291,7 @@ impl FunctionChecker<'_> {
                     })
                     .collect();
                 *self.scopes.last_mut().expect("function scope exists") = joined;
+                then_returns && else_returns
             }
             Statement::While { condition, body } => {
                 let condition_type = self.check_expression(condition);
@@ -296,8 +304,9 @@ impl FunctionChecker<'_> {
                 self.scopes.push(before);
                 self.check_block(body);
                 self.scopes.pop();
+                false
             }
-            Statement::Pass => {}
+            Statement::Pass => false,
         }
     }
     #[allow(clippy::too_many_lines)]
@@ -484,6 +493,42 @@ mod tests {
         };
         assert!(check_module(&module).is_ok());
     }
+    #[test]
+    fn requires_returns_on_every_if_else_path() {
+        let complete = Module {
+            functions: vec![Function {
+                name: "choose".into(),
+                parameters: vec![parameter("flag", Type::Bool)],
+                returns: Type::Int,
+                body: vec![Statement::If {
+                    condition: Expression::Name("flag".into()),
+                    then_body: vec![Statement::Return(Some(Expression::Int(1)))],
+                    else_body: vec![Statement::Return(Some(Expression::Int(0)))],
+                }],
+            }],
+        };
+        assert!(check_module(&complete).is_ok());
+
+        let incomplete = Module {
+            functions: vec![Function {
+                name: "partial".into(),
+                parameters: vec![parameter("flag", Type::Bool)],
+                returns: Type::Int,
+                body: vec![Statement::If {
+                    condition: Expression::Name("flag".into()),
+                    then_body: vec![Statement::Return(Some(Expression::Int(1)))],
+                    else_body: vec![],
+                }],
+            }],
+        };
+        let errors = check_module(&incomplete).expect_err("missing return path must be rejected");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("not all control-flow paths return"))
+        );
+    }
+
     #[test]
     fn integer_true_division_produces_float_type() {
         let module = Module {

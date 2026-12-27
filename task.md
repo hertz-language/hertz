@@ -47,7 +47,7 @@
 - [ ] Implement statements: assignments, functions, classes, imports, control flow, exceptions, context managers, pattern matching, decorators, annotations, async syntax, and type parameters as specified for the target version.
 - [ ] Preserve exact source spans and useful formatting/trivia where required.
 - [ ] Implement parser recovery and structured syntax diagnostics.
-- [ ] Maintain valid and invalid syntax fixtures derived from the selected Python grammar corpus.
+- [-] Add representative valid/invalid Python 3.14 grammar fixtures covering type parameters/defaults, type aliases, template strings, f-strings, comprehensions, async, pattern matching, exception groups and control flow; full CPython grammar corpus differential coverage remains pending.
 - [ ] Add AST inventory test: every AST node must be explicitly classified by semantic analysis and backend capability reporting.
 - [x] Verify the `hertz parse` command uses the Rust parser and does not invoke Python, including an integration test with an empty `PATH`; verify the full toolchain is Python-free remains pending.
 
@@ -83,13 +83,13 @@
 - [-] Add `hertz-codegen` crate with a Cranelift object emitter; backend abstraction and complete lowering remain pending.
 - [x] Select Cranelift as the initial native backend candidate and document the provisional decision in ADR 017.
 - [-] Generate native object code directly from typed semantic IR for integer/bool functions, locals, assignments, direct calls, comparisons, if/else and while; MIR integration and full language lowering remain pending.
-- [ ] Implement native lowering for every feature claimed as executable in the v0.0.3 compatibility matrix.
+- [-] Implement native lowering for the current documented subset: integer/bool functions, locals, assignments, direct calls, comparisons, if/else and while; full language feature lowering remains pending.
 - [ ] Implement target ABI/calling conventions and runtime symbol resolution.
 - [-] Implement native object-file generation for a restricted integer/bool subset on the host platform; platform linker integration for Linux x86_64 and Windows x86_64 remains pending.
 - [ ] Support debug and release build profiles.
 - [-] Add native object artifact validation tests; executable validation and execution tests remain pending.
-- [ ] Remove `CC`/GCC/Clang requirement from normal Hertz builds.
-- [ ] Verify no C source is generated or compiled in the normal build pipeline.
+- [-] Remove `CC`/GCC/Clang requirement from Linux native compile/run; Windows target linking and full CI toolchain independence remain pending.
+- [x] Verify no C source is generated or compiled in the Rust-native Linux compile/run path; cross-platform parity remains pending.
 
 ## 6. Hertz runtime — RELEASE BLOCKER
 
@@ -101,7 +101,7 @@
 - [ ] Implement function calls, closures, and object behavior to the extent claimed by v0.0.3.
 - [ ] Implement exceptions only if included in the executable feature set; otherwise diagnose explicitly.
 - [ ] Add runtime conformance and memory-safety tests.
-- [ ] Verify produced applications do not embed, link, invoke, or fall back to CPython.
+- [-] Verify Linux native output does not embed, link, invoke, or fall back to CPython; cross-platform executable verification remains pending.
 
 ## 7. Standard library and modules
 
@@ -137,10 +137,10 @@
 
 - [ ] Finalize CLI commands: `new`, `init`, `parse`, `check`, `build`, `run`, `test`, `fmt`, `lint`, `add`, `remove`, `install`, `update`, `doc`, `lsp`, `clean`, `doctor`, `version`.
 - [-] Document and test `parse`, `check`, and experimental `object`; remaining CLI commands and exit-code contracts remain pending.
-- [ ] Build standalone Linux x86_64 distribution.
+- [-] Build standalone Linux x86_64 compiler distribution; clean-machine install and linker prerequisite verification remain pending.
 - [ ] Build standalone Windows x86_64 distribution.
 - [ ] Include required Hertz runtime/stdlib/tooling assets or bundle them into the executable where appropriate.
-- [ ] Do not package `python_frontend.py` or require Python.
+- [x] Remove `python_frontend.py` from the development branch and remove Python frontend invocation from the CLI; verify all CI/release scripts and end-user workflows remain Python-free.
 - [ ] Do not require users to install Rust or a C compiler.
 - [ ] Add checksums and release provenance.
 - [ ] Test installation and hello-world build on clean Ubuntu and Windows environments.
@@ -193,9 +193,14 @@
 | 2026-12-27 | Added Rust AST-to-semantic-IR lowering for a strict scalar subset and routed `hertz check` through it | `hertz-semantic::lower_source`, CLI `check`, source-lowering tests | Verified for supported fixtures; not yet a complete language frontend |
 | 2026-12-27 | Verified both `parse` and `check` without Python on PATH | Cross-platform CLI integration tests | Passed locally on Linux; Windows CI evidence pending |
 | 2026-12-27 | Corrected integer true-division typing and added regression coverage | Semantic checker test; Cranelift rejects unsupported division/modulo lowering | Passed |
+| 2026-12-27 | Added all-path return analysis and unreachable-after-return diagnostics | Semantic control-flow tests for complete and incomplete if/else returns | Passed for current IR subset |
+| 2026-12-27 | Added representative Python 3.14 grammar fixture | `crates/hertz-parser/tests/fixtures/python314_syntax.py`; includes type parameter defaults, type aliases, template strings, f-strings, async, comprehensions, match and exception groups | Fixture passes; full grammar conformance remains pending |
+| 2026-12-27 | Cross-checked Windows MSVC target compilation and linting | `cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings` | Passed; Windows native program linker remains unsupported |
+| 2026-12-27 | Added Linux executable dependency check to CI/release smoke tests | `ldd` rejects any generated executable with a Python dependency | Workflow updated; hosted runner result pending |
 | 2026-12-27 | Expanded parser/check no-Python-path tests to Windows CI | CLI integration tests no longer Unix-gated | Local Linux pass; Windows runner pending |
 | 2026-12-27 | Connected Rust parser, semantic checker and Cranelift object emitter through `hertz object` | End-to-end source-to-object test and CLI test with empty PATH and no `CC` | Passed locally on Linux; Windows CI pending |
 | 2026-12-27 | Extended Cranelift lowering to locals, assignments, comparisons, if/else and while loops | Backend control-flow object tests and end-to-end source-to-object fixture | Passed locally on Linux; runtime execution and Windows CI pending |
-| 2026-12-27 | Extended Cranelift lowering to locals, assignments, comparisons, if/else and while loops | Backend control-flow object tests and end-to-end source-to-object fixture | Passed locally on Linux; runtime execution and Windows CI pending |
+| 2026-12-27 | Added Linux x86_64 PIE linker using GNU ld + glibc CRT and routed `hertz compile`/`run` through Rust-native codegen | `hertz-linker` integration test builds and executes a native PIE with exit code 42; CLI test runs with empty PATH, no Python and no `CC` | Passed locally on Linux; Windows linker remains a release blocker |
+| 2026-12-27 | Removed Python frontend source and removed Python/C bootstrap from CLI and CI/release workflows | `python_frontend.py` and cached bytecode removed; workflows no longer install Python or invoke GCC for Hertz source compilation | Local Linux tests pass; Windows executable linker pending |
 | 2026-12-27 | Documented provisional compiler architecture and capability matrix | `docs/17-v0.0.3-rust-native-architecture.md`, `docs/05-compiler-architecture.md`, `docs/COMPATIBILITY-MATRIX.md` | Updated |
 

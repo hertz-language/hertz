@@ -6,7 +6,7 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 
 | Feature | Rust parser | Rust type checker | Cranelift lowering | Runtime/linker | Status |
 |---|---|---|---|---|---|
-| Python 3.14 module grammar | Adapter backed by Ruff parser; fixture coverage only | N/A | N/A | N/A | Partial; conformance corpus pending |
+| Python 3.14 module grammar | Rust adapter backed by Ruff parser; representative fixture coverage | N/A | N/A | N/A | Partial; conformance corpus pending |
 | `int` / `bool` types | Parsed | Custom HIR checker | Function arguments, integer/bool literals, arithmetic add/subtract/multiply, comparisons, local variables, direct calls, if/else and while; division and modulo explicitly rejected | No Hertz runtime; object only | Partial prototype |
 | `float` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
 | `str` / `bytes` | Parsed | Type algebra only | Not yet | Not yet | Not executable |
@@ -28,10 +28,10 @@ This matrix distinguishes syntax acceptance from static semantics, lowering, run
 | `hertz parse` | No | No | Integration test runs parser with empty PATH |
 | `hertz check` | No | No | Rust parser + limited typed semantic IR; tested with empty PATH |
 | `hertz object` | No | No | Rust parser + semantic IR + Cranelift object emission; tested with empty PATH and no `CC` |
-| `hertz compile` | Yes | Yes | Legacy Python frontend emits C and invokes `CC` |
-| `hertz run` | Yes | Yes | Legacy compile-then-run path |
+| `hertz compile` | No | No C compiler; Linux requires GNU ld + glibc development files | Rust parser + semantic IR + Cranelift object + GNU ld on Linux x86_64; Windows linker pending |
+| `hertz run` | No | No C compiler; Linux requires GNU ld + glibc development files | Rust-native compile + execute on Linux x86_64; Windows linker pending |
 | Cranelift object prototype / `hertz object` | No | No for object emission | Source-to-object end-to-end unit and CLI tests |
-| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified |
+| Full v0.0.3 compiler distribution | Must be no | Must be no | Not yet verified; Windows native linker and clean-machine installation pending |
 
 ## Python ecosystem package matrix
 

@@ -17,8 +17,8 @@ jobs:
             asset: hertz-linux-x86_64
             archive: tar.gz
           - os: windows-latest
-            target: x86_64-pc-windows-gnu
-            toolchain: stable-x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-msvc
+            toolchain: stable-x86_64-pc-windows-msvc
             asset: hertz-windows-x86_64
             archive: zip
     runs-on: ${{ matrix.os }}
@@ -29,48 +29,43 @@ jobs:
           toolchain: ${{ matrix.toolchain }}
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential
+        run: sudo apt-get update && sudo apt-get install -y binutils libc6-dev
       - name: Verify source and tests
         run: |
-          python -m py_compile crates/hertz-cli/src/python_frontend.py
           cargo fmt --all -- --check
           cargo test --workspace --all-features
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Build release binary
         run: cargo build --workspace --release --target ${{ matrix.target }}
-      - name: Native smoke test (Linux)
+      - name: Native compiler smoke test (Linux)
         if: runner.os == 'Linux'
-        env:
-          CC: gcc
         run: |
+          ./target/${{ matrix.target }}/release/hertz parse examples/hello.hz
           ./target/${{ matrix.target }}/release/hertz check examples/hello.hz
+          set +e
           ./target/${{ matrix.target }}/release/hertz run examples/hello.hz
-      - name: Native smoke test (Windows)
+          status=$?
+          set -e
+          test "$status" -eq 42
+          if ldd examples/hello.hertz-bin | grep -qi python; then
+            echo "Unexpected CPython dependency in native executable" >&2
+            exit 1
+          fi
+      - name: Windows native executable release gate
         if: runner.os == 'Windows'
-        env:
-          CC: gcc
         shell: pwsh
         run: |
-          & "./target/${{ matrix.target }}/release/hertz.exe" check examples/hello.hz
+          & "./target/${{ matrix.target }}/release/hertz.exe" compile examples/hello.hz
+          if ($LASTEXITCODE -ne 0) { throw "Windows native linker is not release-ready" }
           & "./target/${{ matrix.target }}/release/hertz.exe" run examples/hello.hz
+          if ($LASTEXITCODE -ne 42) { throw "Windows native execution smoke test failed" }
       - name: Package Linux archive
         if: runner.os == 'Linux'
         run: |
           mkdir -p dist
           cp target/${{ matrix.target }}/release/hertz dist/hertz
-          cp crates/hertz-cli/src/python_frontend.py dist/python_frontend.py
-          tar -czf ${{ matrix.asset }}.tar.gz -C dist hertz python_frontend.py
+          tar -czf ${{ matrix.asset }}.tar.gz -C dist hertz
           sha256sum ${{ matrix.asset }}.tar.gz > ${{ matrix.asset }}.tar.gz.sha256
       - name: Package Windows archive
         if: runner.os == 'Windows'
@@ -78,8 +73,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/hertz.exe" "dist/hertz.exe"
-          Copy-Item "crates/hertz-cli/src/python_frontend.py" "dist/python_frontend.py"
-          Compress-Archive -Path dist/hertz.exe,dist/python_frontend.py -DestinationPath "${{ matrix.asset }}.zip" -Force
+          Compress-Archive -Path dist/hertz.exe -DestinationPath "${{ matrix.asset }}.zip" -Force
           (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower() + "  ${{ matrix.asset }}.zip" | Set-Content "${{ matrix.asset }}.zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
@@ -102,6 +96,4 @@ jobs:
           generate_release_notes: true
           files: dist/*
           body: |
-            Experimental Hertz compiler prototype. This release provides Linux x86_64 and Windows x86_64 CLI binaries.
-
-            The frontend uses Python 3.14 at compile time and the native backend supports only the documented scalar subset. This is not a full Python-compatible implementation. Linux builds require a C11 compiler (`cc`) and Python 3.14 to parse and compile source; Windows builds require GCC (MinGW-w64) and Python 3.14. The Hertz CLI itself is a standalone Rust executable.
+            Hertz compiler prototype for Linux x86_64 and Windows x86_64. The Rust-native parser and semantic checker are independent of Python. The Cranelift backend supports only the documented subset. Linux native executable linking currently uses GNU ld and glibc development startup objects; Windows native executable linking remains incomplete and this release must not be tagged until Windows link support is implemented and verified.

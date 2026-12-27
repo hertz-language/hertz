@@ -6,7 +6,7 @@ Source loading -> Rust-native Python 3.14 parser -> Hertz-owned source AST -> na
 
 ## v0.0.3 implementation state
 
-The workspace now contains separate `hertz-parser`, `hertz-types`, `hertz-semantic`, and `hertz-codegen` crates. The parser adapter uses a Rust-native grammar implementation configured for Python 3.14. The type algebra and a small typed semantic IR/checker exist independently. The Cranelift prototype emits object files for a restricted integer/bool subset.
+The workspace now contains separate `hertz-parser`, `hertz-types`, `hertz-semantic`, and `hertz-codegen` crates. The parser adapter uses a Rust-native grammar implementation configured for Python 3.14. Representative fixtures cover generic type parameters/defaults, type aliases, template strings, f-strings, comprehensions, async syntax, pattern matching and exception groups; this is not yet a full differential grammar conformance corpus. The type algebra and a small typed semantic IR/checker exist independently. The Cranelift prototype emits object files for a restricted integer/bool subset.
 
 These crates are not yet connected into a complete compiler pipeline. `hertz check`, `hertz compile`, and `hertz run` still use the legacy Python AST frontend; that frontend emits C and invokes a system C compiler. There is no complete Hertz runtime, linker driver, import graph, or end-to-end Rust-native compiler yet.
 

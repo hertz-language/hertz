@@ -94,3 +94,22 @@ match value:
         );
     }
 }
+
+#[cfg(test)]
+mod conformance_fixtures {
+    use super::parse_source;
+
+    #[test]
+    fn accepts_python_314_syntax_fixture() {
+        let source = include_str!("../tests/fixtures/python314_syntax.py");
+        let parsed = parse_source(source).expect("Python 3.14 grammar fixture should parse");
+        assert!(parsed.top_level_statements >= 10);
+    }
+
+    #[test]
+    fn rejects_invalid_python_314_syntax_fixture() {
+        let error = parse_source("def broken(value: int -> int:\\n    return value\\n")
+            .expect_err("malformed syntax must be rejected");
+        assert!(error.contains("syntax error"));
+    }
+}

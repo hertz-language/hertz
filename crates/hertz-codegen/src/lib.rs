@@ -318,6 +318,18 @@ pub fn compile_source_to_object(source: &str, output: &Path) -> Result<(), Codeg
                 .join("\n"),
         )
     })?;
+    let entry = module
+        .functions
+        .iter()
+        .find(|function| function.name == "main")
+        .ok_or_else(|| {
+            CodegenError::Semantic("executable source must define main() -> int".into())
+        })?;
+    if !entry.parameters.is_empty() || entry.returns != Type::Int {
+        return Err(CodegenError::Semantic(
+            "native executable entrypoint must have signature main() -> int".into(),
+        ));
+    }
     emit_object(&module, output)
 }
 
@@ -593,13 +605,26 @@ mod tests {
 
     #[test]
     fn compiles_source_with_branch_and_loop_control_flow() {
-        let source = "def main(limit: int) -> int:\n    result: int = 0\n    if limit > 0:\n        result = limit\n    else:\n        result = 1\n    index: int = 0\n    while index < result:\n        index = index + 1\n    return index\n";
+        let source = "def main() -> int:\n    limit: int = 5\n    result: int = 0\n    if limit > 0:\n        result = limit\n    else:\n        result = 1\n    index: int = 0\n    while index < result:\n        index = index + 1\n    return index\n";
         let directory = tempfile::tempdir().expect("tempdir");
         let output = directory.path().join("control.o");
         compile_source_to_object(source, &output).expect("control-flow source compilation");
         let bytes = std::fs::read(output).expect("object bytes");
         let object = object::File::parse(bytes.as_slice()).expect("valid native object");
         assert!(object.symbols().any(|symbol| symbol.name() == Ok("main")));
+    }
+
+    #[test]
+    fn rejects_invalid_native_entrypoint_signature() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("bad-main.o");
+        let no_main = "def helper() -> int:\n    return 42\n";
+        let error = compile_source_to_object(no_main, &output).expect_err("main is required");
+        assert!(error.to_string().contains("must define main() -> int"));
+
+        let void_main = "def main() -> None:\n    return\n";
+        let error = compile_source_to_object(void_main, &output).expect_err("main must return int");
+        assert!(error.to_string().contains("main() -> int"));
     }
 
     #[test]

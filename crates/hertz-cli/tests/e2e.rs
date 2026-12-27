@@ -33,16 +33,28 @@ fn run_source(source: &str, command: &str) -> (std::process::Output, PathBuf) {
     )
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
-fn compiles_and_runs_python_syntax_to_native_executable() {
-    let source = "def add(left: int, right: int) -> int:\n    return left + right\n\ndef main() -> None:\n    answer: int = add(19, 23)\n    print(str(answer))\n";
-    let (output, dir) = run_source(source, "run");
-    assert!(
-        output.status.success(),
+fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
+    let source = "def add(left: int, right: int) -> int:\n    return left + right\n\ndef main() -> int:\n    answer: int = add(19, 23)\n    return answer\n";
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(&path, source).unwrap();
+    let output = Command::new(hertz())
+        .arg("run")
+        .arg(&path)
+        .env("PATH", "")
+        .env("HERTZ_LD", "/usr/bin/ld")
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC")
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(42),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("42"));
     let artifact = if cfg!(windows) {
         dir.join("main.hertz-bin.exe")
     } else {
@@ -196,7 +208,7 @@ fn rust_native_object_command_compiles_without_python_or_c_compiler() {
     let path = dir.join("main.hz");
     fs::write(
         &path,
-        "def main(limit: int) -> int:\n    result: int = 0\n    if limit > 0:\n        result = limit\n    else:\n        result = 1\n    index: int = 0\n    while index < result:\n        index = index + 1\n    return index\n",
+        "def main() -> int:\n    limit: int = 5\n    result: int = 0\n    if limit > 0:\n        result = limit\n    else:\n        result = 1\n    index: int = 0\n    while index < result:\n        index = index + 1\n    return index\n",
     )
     .unwrap();
 
@@ -216,5 +228,81 @@ fn rust_native_object_command_compiles_without_python_or_c_compiler() {
     );
     let object_path = path.with_extension(if cfg!(windows) { "obj" } else { "o" });
     assert!(object_path.is_file(), "expected {}", object_path.display());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn compile_command_emits_native_pie_without_python_or_c_compiler() {
+    let dir = temp_dir();
+    let path = dir.join("main.hz");
+    fs::write(&path, "def main() -> int:\n    return 7\n").unwrap();
+
+    let output = Command::new(hertz())
+        .arg("compile")
+        .arg(&path)
+        .env("PATH", "")
+        .env("HERTZ_LD", "/usr/bin/ld")
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let executable = dir.join("main.hertz-bin");
+    assert!(executable.is_file());
+    let execution = Command::new(executable)
+        .status()
+        .expect("run native executable");
+    assert_eq!(execution.code(), Some(7));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn link_command_links_cranelift_object_without_python_or_c_compiler() {
+    let dir = temp_dir();
+    let source = dir.join("main.hz");
+    fs::write(&source, "def main() -> int:\n    return 42\n").unwrap();
+
+    let object_output = Command::new(hertz())
+        .arg("object")
+        .arg(&source)
+        .env("PATH", "")
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC")
+        .output()
+        .unwrap();
+    assert!(
+        object_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&object_output.stderr)
+    );
+
+    let object = dir.join("main.o");
+    let link_output = Command::new(hertz())
+        .arg("link")
+        .arg(&object)
+        .env("PATH", "")
+        .env("HERTZ_LD", "/usr/bin/ld")
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC")
+        .output()
+        .unwrap();
+    assert!(
+        link_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&link_output.stderr)
+    );
+
+    let executable = dir.join("main");
+    let execution = Command::new(executable)
+        .status()
+        .expect("run linked executable");
+    assert_eq!(execution.code(), Some(42));
     fs::remove_dir_all(dir).unwrap();
 }

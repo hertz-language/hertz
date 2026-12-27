@@ -13,3 +13,4 @@ workspace = true
 hertz-parser = { path = "../hertz-parser" }
 hertz-semantic = { path = "../hertz-semantic" }
 hertz-codegen = { path = "../hertz-codegen" }
+hertz-linker = { path = "../hertz-linker" }

@@ -1,10 +1,10 @@
 # Hertz
 
-**Python syntax. Native execution. Independent runtime.**
+**Python syntax. Native compilation. No CPython runtime.**
 
-Hertz is an experimental statically checked, native-compilation language project. Hertz source uses Python 3.14 grammar and `.hz` files. The v0.0.2 bootstrap compiler parses source with Python's standard-library AST frontend, checks a documented typed scalar subset, emits C, and invokes a system C compiler to produce a standalone native executable.
+Hertz is an experimental statically checked, native-compilation language project. Hertz source uses Python 3.14 grammar and `.hz` files. The v0.0.2 release used a Python AST frontend and C bootstrap backend. The v0.0.3 development branch is migrating parsing, semantic checking, native code generation and linking to Rust.
 
-> **Status: experimental v0.0.2.** Python grammar parsing is broad; executable semantic support is limited. This release is not a drop-in Python implementation, does not execute arbitrary Python programs, and does not yet contain a self-hosted parser, LLVM/Cranelift backend, or general-purpose Hertz runtime.
+> **Development status: v0.0.3 migration in progress.** The published v0.0.2 release remains the older Python/C bootstrap. The current development branch has a Rust-native parser, limited static checker, Cranelift object backend and Linux x86_64 linker. It is not yet a complete Python-compatible implementation or a ready v0.0.3 release.
 
 ## Install a prebuilt CLI
 
@@ -13,9 +13,9 @@ Download the matching archive from the [GitHub Releases](https://github.com/hert
 - Linux x86_64: `hertz-linux-x86_64.tar.gz`
 - Windows x86_64: `hertz-windows-x86_64.zip`
 
-Extract the archive and keep `hertz` (or `hertz.exe`) beside `python_frontend.py`. Add that directory to your `PATH` to invoke `hertz` from any project. The CLI does not require Rust to be installed.
+For the currently published v0.0.2 archive, keep `hertz` (or `hertz.exe`) beside `python_frontend.py`; that historical release requires Python 3.14 and a C compiler for source compilation. The v0.0.3 development branch removes that frontend and is not published yet.
 
-**Compiler prerequisites:** Python 3.14 and a C11 compiler are still required to parse/check/compile Hertz source. Install GCC/Clang on Linux (`build-essential` on Ubuntu); on Windows install MinGW-w64 GCC and ensure `gcc` is on `PATH`. You can override the Python executable with `HERTZ_PYTHON` and the C compiler with `CC`.
+**v0.0.3 development prerequisites:** Parsing, checking and Cranelift object generation do not require Python or a C compiler. Linux x86_64 executable linking currently requires GNU `ld` and glibc development startup objects (`binutils` and `libc6-dev` on Ubuntu). Windows executable linking is not implemented yet; do not treat the current development branch as a complete Windows compiler release.
 
 ## Build from source
 
@@ -34,20 +34,21 @@ def add(left: int, right: int) -> int:
     return left + right
 
 
-def main() -> None:
+def main() -> int:
     answer: int = add(19, 23)
-    print(str(answer))
+    return answer
 ```
 
-On the v0.0.3 development branch, `hertz parse` uses a Rust-native parser adapter configured for Python 3.14 grammar. `hertz check` now uses a Rust semantic frontend for a deliberately limited typed subset. `hertz compile` and `hertz run` still use the temporary Python frontend and C11 bootstrap backend; their removal is a release blocker. The current native subset supports annotated functions with scalar `int`, `float`, `bool`, `str`, and `None` types; local annotated assignments; assignments; returns; calls to defined functions; scalar arithmetic; comparisons; boolean expressions; `if`, `while`, `pass`, and a constrained `print`/conversion builtin set. Unsupported constructs receive diagnostics.
+The current development branch uses a Rust-native parser adapter configured for Python 3.14 grammar, a strict typed semantic frontend, Cranelift object generation and a Linux x86_64 GNU ld linker. The executable subset currently supports annotated `int`/`bool` functions, locals, assignments, direct calls, addition/subtraction/multiplication, comparisons, `if`/`else`, `while` and returns. I/O, division/modulo, strings, collections, imports and many other constructs are not yet lowered. Unsupported constructs receive diagnostics; there is no Python/C fallback.
 
 ## Commands
 
 - `hertz parse file.hz` parses the selected Python 3.14 grammar without claiming executable support.
 - `hertz check file.hz` parses and checks the currently supported Hertz static semantics.
 - `hertz object file.hz` emits a Cranelift native object (`.o` on Linux, `.obj` on Windows) for the restricted typed integer/bool subset. It does not link an executable.
-- `hertz compile file.hz` emits `file.hertz-bin` through the legacy bootstrap backend.
-- `hertz run file.hz` compiles and executes that native artifact.
+- `hertz compile file.hz` emits `file.hertz-bin` through the Rust-native Cranelift + GNU ld path on Linux x86_64.
+- `hertz run file.hz` compiles and executes that native artifact; the Hertz process returns the program's exit code. The sample returns `42`, so check it with `echo $?` in a shell.
+- Windows native executable linking is not implemented yet.
 - `hertz status` shows the compiler/runtime boundary.
 
 ## Compatibility boundaries
@@ -56,11 +57,12 @@ On the v0.0.3 development branch, `hertz parse` uses a Rust-native parser adapte
 - Imports and package resolution are not implemented in this release.
 - Lists, dictionaries, classes, generators, comprehensions, exceptions, decorators, async, reflection, dynamic imports, and CPython extension loading are not yet supported for native execution.
 - `int` currently uses a signed 64-bit native representation, not Python's arbitrary-precision integer semantics.
-- `hertz check` uses the Rust parser and typed semantic frontend for its supported subset. `hertz compile` and `hertz run` still require the temporary Python 3.14 frontend on this development branch. Generated executables do not embed, link, bundle, or invoke CPython.
-- `hertz object` now runs the Rust parser, source-to-HIR lowering, strict type checker and Cranelift object emitter without Python or a C compiler for a narrow integer/bool function subset. It does not link or run the object; `hertz compile` and `hertz run` still use the bootstrap C11 code generator.
+- `hertz parse`, `check`, `object`, `compile` and `run` use Rust-native frontend and backend stages on Linux x86_64. The supported executable subset is intentionally narrow; unsupported syntax receives diagnostics rather than falling back to Python or C.
+- Linux executable linking uses GNU `ld` and glibc startup objects; it does not invoke GCC/Clang or emit C. Windows linking is still pending.
+- Generated executables do not embed, link, bundle, or invoke CPython.
 
 ## Runtime independence check
 
-Generated executables are native system binaries. CI executes a native smoke test and checks linked libraries for CPython dependencies. This does not imply the compiler frontend itself is Python-free.
+Generated Linux executables are native system binaries linked against the host glibc. The Rust-native compiler path does not invoke or link CPython. Windows executable linking and clean-machine verification remain pending.
 
 See `docs/` for the language direction, type system, compiler design, runtime design, migration model and conformance strategy. The long-term objective is an independent Hertz parser/runtime followed by HME and self-hosting.

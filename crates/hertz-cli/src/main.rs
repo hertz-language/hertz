@@ -6,46 +6,6 @@ use std::{
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn python() -> String {
-    env::var("HERTZ_PYTHON").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            "python".to_owned()
-        } else {
-            "python3".to_owned()
-        }
-    })
-}
-
-fn helper_path() -> PathBuf {
-    if let Ok(executable) = env::current_exe()
-        && let Some(directory) = executable.parent()
-    {
-        let bundled = directory.join("python_frontend.py");
-        if bundled.is_file() {
-            return bundled;
-        }
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("python_frontend.py")
-}
-
-fn invoke_legacy_frontend(args: &[String]) -> Result<i32, String> {
-    let helper = helper_path();
-    let output = Command::new(python())
-        .arg(&helper)
-        .args(args)
-        .output()
-        .map_err(|e| format!("cannot start temporary Python frontend: {e}"))?;
-    if !output.stdout.is_empty() {
-        print!("{}", String::from_utf8_lossy(&output.stdout));
-    }
-    if !output.stderr.is_empty() {
-        eprint!("{}", String::from_utf8_lossy(&output.stderr));
-    }
-    Ok(output.status.code().unwrap_or(1))
-}
-
 /// Parse source using the Rust-native Ruff Python grammar frontend.
 /// Parsing is independent from Python; semantic and native lowering are separate
 /// stages with their own explicit implementation coverage.
@@ -86,6 +46,39 @@ fn check_source(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn build_native(source_path: &Path) -> Result<PathBuf, String> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err("native executable linking is currently implemented only for Linux x86_64; Windows linking remains a v0.0.3 release blocker".into());
+    }
+    let source_path = fs::canonicalize(source_path)
+        .map_err(|error| format!("cannot resolve source path: {error}"))?;
+    let source = fs::read_to_string(&source_path)
+        .map_err(|error| format!("{}: cannot read source: {error}", source_path.display()))?;
+    let object_path = source_path.with_extension("hertz.o");
+    let executable_path = source_path.with_extension("hertz-bin");
+    hertz_codegen::compile_source_to_object(&source, &object_path)
+        .map_err(|error| format!("native compilation failed: {error}"))?;
+    let link_result = hertz_linker::link_object(&object_path, &executable_path)
+        .map_err(|error| format!("native linking failed: {error}"));
+    let _ = fs::remove_file(&object_path);
+    link_result?;
+    Ok(executable_path)
+}
+
+fn link_object_file(object_path: &Path) -> Result<PathBuf, String> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err(
+            "native executable linking is currently implemented only for Linux x86_64".into(),
+        );
+    }
+    let object_path = fs::canonicalize(object_path)
+        .map_err(|error| format!("cannot resolve object path: {error}"))?;
+    let executable_path = object_path.with_extension("");
+    hertz_linker::link_object(&object_path, &executable_path)
+        .map_err(|error| format!("native linking failed: {error}"))?;
+    Ok(executable_path)
+}
+
 fn usage() {
     println!("Hertz {VERSION} — Python-syntax native compiler prototype");
     println!("Usage:");
@@ -94,12 +87,18 @@ fn usage() {
         "  hertz check <file.py|file.hz>    Parse and statically check the Rust-supported subset"
     );
     println!("  hertz object <file.py|file.hz>   Produce a native object file with Cranelift");
-    println!("  hertz compile <file.py|file.hz>  Produce a native executable (bootstrap path)");
-    println!("  hertz run <file.py|file.hz>      Compile, then execute the native artifact");
+    println!(
+        "  hertz link <file.o>              Link a Hertz object into an executable (Linux x86_64)"
+    );
+    println!(
+        "  hertz compile <file.py|file.hz>  Compile and link a native executable (Linux x86_64)"
+    );
+    println!("  hertz run <file.py|file.hz>      Compile, link and execute a native program");
     println!("  hertz version");
     println!("  hertz status");
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -113,10 +112,9 @@ fn main() -> ExitCode {
             println!(
                 "Semantic checker: Rust-native typed HIR subset (source lowering in progress)"
             );
-            println!(
-                "Native backend: Cranelift object emitter prototype; executable linking still uses the C bootstrap"
-            );
-            println!("Generated executable: standalone; CPython is not linked");
+            println!("Native backend: Cranelift object code for the restricted typed subset");
+            println!("Native linker: GNU ld + glibc CRT on Linux x86_64; Windows linker pending");
+            println!("Python frontend/C source generation: removed from the CLI execution path");
             ExitCode::SUCCESS
         }
         Some("parse") => {
@@ -173,17 +171,59 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Some("compile" | "run") => {
+        Some("link") => {
+            if args.len() < 2 {
+                eprintln!("error: missing object file");
+                usage();
+                return ExitCode::from(2);
+            }
+            match link_object_file(Path::new(&args[1])) {
+                Ok(path) => {
+                    println!("Native executable: {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("hertz: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("compile") => {
             if args.len() < 2 {
                 eprintln!("error: missing source file");
                 usage();
                 return ExitCode::from(2);
             }
-            match invoke_legacy_frontend(&args) {
-                Ok(0) => ExitCode::SUCCESS,
-                Ok(code) => ExitCode::from(u8::try_from(code.clamp(1, 255)).unwrap_or(1)),
+            match build_native(Path::new(&args[1])) {
+                Ok(path) => {
+                    println!("Native executable: {}", path.display());
+                    ExitCode::SUCCESS
+                }
                 Err(error) => {
                     eprintln!("hertz: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("run") => {
+            if args.len() < 2 {
+                eprintln!("error: missing source file");
+                usage();
+                return ExitCode::from(2);
+            }
+            let executable = match build_native(Path::new(&args[1])) {
+                Ok(path) => path,
+                Err(error) => {
+                    eprintln!("hertz: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match Command::new(&executable).status() {
+                Ok(status) => ExitCode::from(
+                    u8::try_from(status.code().unwrap_or(1).clamp(0, 255)).unwrap_or(1),
+                ),
+                Err(error) => {
+                    eprintln!("hertz: cannot execute {}: {error}", executable.display());
                     ExitCode::FAILURE
                 }
             }
