@@ -1,30 +1,36 @@
-# 02 — Language specification
+# 02 — Hertz language specification
 
-**Status:** Python-syntax direction accepted; executable semantics and full native support are incremental.
+**Status:** Python-syntax direction accepted. v0.0.3 defines an experimental, strictly typed executable subset; broader language semantics are future work.
 
 ## Normative syntax direction
 
-- Hertz source files use `.hz` and Python 3.14 grammar.
-- Hertz uses Python spellings and structure: `def`, `class`, `return`, `if`, `for`, `while`, `try`, `async`, annotations, decorators, comprehensions and Python-style imports.
-- There is no Hertz-specific `fn`, `let`, `struct`, `trait`, or `impl` syntax.
-- The compiler parses the full selected Python grammar, then performs Hertz static semantic/type validation.
-- Parsing a construct does not imply the compiler can execute it. Unsupported constructs receive deterministic diagnostics.
-- `.py` is a Python migration/input format; `.hz` is canonical Hertz source.
+- Canonical Hertz source uses `.hz` files.
+- Source syntax follows Python 3.14 grammar; the current parser is a Rust-native Ruff parser adapter configured for that grammar version.
+- `.py` is accepted as an input/migration extension, not as a promise of arbitrary Python compatibility.
+- Hertz uses Python syntax forms such as `def`, `return`, `if`, `while`, annotations, and indentation. Proprietary `fn`, `let`, `struct`, `trait`, or `impl` syntax is not part of the source language.
+- Parser acceptance, type checking, native lowering, runtime behavior, standard-library support and package compatibility are separate capabilities.
+- Unsupported constructs must produce diagnostics. They must never silently become dynamic values or execute through Python/CPython fallback.
 
-## Type and semantic policy
+## v0.0.3 executable contract
 
-Hertz is statically checked. Type inference is allowed only when the compiler can prove a unique type. Ambiguous or dynamic values do not silently become `Any`. Python `int` is arbitrary precision; a fixed-width native integer is not interchangeable with Python `int`. The bootstrap backend currently has a documented signed 64-bit limitation.
+The current executable subset is documented precisely in `18-v0.0.3-subset-semantics.md` and `19-v0.0.3-release-scope.md`. It includes annotated scalar functions, `int`/`bool` locals and assignments, direct same-module calls, integer addition/subtraction/multiplication, supported scalar comparisons, `if`/`else`, `while`, and returns. Executables require `main() -> int` with no parameters.
 
-## Compiler pipeline
+## Static type policy
 
-Python 3.14 parser -> Python AST -> source mapping and symbol resolution -> Hertz semantic/type validation -> typed IR -> native backend -> independent Hertz runtime.
+Hertz is strictly statically checked. No implicit `Any`, dynamic escape hatch, or unresolved type fallback is permitted. Type inference may be introduced only when the compiler can prove a unique type. Public and cross-module signatures will require stable, explicit contracts as module support is added.
 
-The current bootstrap parser uses Python 3.14's `ast` module at compile time. The current backend emits C11 and uses a system C compiler as a temporary implementation. Neither is the final self-hosted frontend or production backend.
+Python `int` is arbitrary precision. Hertz v0.0.3 `int` is signed 64-bit two's-complement with wrapping arithmetic; it is not semantically interchangeable with Python `int`. See the subset semantics document.
 
-## Runtime independence
+## Current compiler pipeline
 
-Generated Hertz executables must not embed, link, bundle, invoke, or fall back to CPython. CPython-dependent packages and extensions are not automatically loadable. CPython-independent native libraries may be integrated through a future Hertz ABI.
+Source -> Rust-native Ruff Python grammar parser -> restricted source-to-typed-IR lowering and semantic checking -> Cranelift native object generation -> platform linker -> native executable.
 
-## Python grammar versus executable compatibility
+Linux x86_64 uses GNU `ld` and glibc startup objects. Windows x86_64 uses MSVC `link.exe`, Windows SDK `kernel32.lib`, and a generated `mainCRTStartup` entrypoint. No Python interpreter, CPython runtime, C source generator, GCC, or Clang is used in the Hertz compilation path.
 
-The grammar frontend accepts the selected Python 3.14 grammar. The native executable subset is narrower and reported separately. Compatibility is measured across syntax, type checking, semantics, dependencies, runtime independence, and behavioral test parity; it must not be reduced to one unqualified percentage.
+## Runtime boundary
+
+v0.0.3 does not contain a general-purpose Hertz runtime or standard library. The current executable subset uses platform process startup and exit facilities. Strings, collections, heap allocation, exceptions, object behavior, I/O, modules, concurrency, and other runtime services are deferred.
+
+## Compatibility policy
+
+The machine-readable capability record is `compatibility-matrix.json`; the human-readable view is `COMPATIBILITY-MATRIX.md`. No unqualified “Python-compatible” or “full Python 3.14 support” claim is permitted. The current parser dependency is not a Hertz-owned parser and full grammar differential conformance remains future work.

@@ -116,12 +116,13 @@ fn main() -> ExitCode {
         Some("status") => {
             println!("Hertz {VERSION}");
             println!("Parser: Rust-native Python grammar parser");
-            println!(
-                "Semantic checker: Rust-native typed HIR subset (source lowering in progress)"
-            );
+            println!("Semantic checker: Rust-native typed scalar subset");
             println!("Native backend: Cranelift object code for the restricted typed subset");
             println!(
                 "Native linker: GNU ld + glibc CRT (Linux); MSVC link.exe + Windows SDK (Windows)"
+            );
+            println!(
+                "Runtime: minimal native process entrypoint; no general-purpose Hertz runtime"
             );
             println!("Python frontend/C source generation: removed from the CLI execution path");
             ExitCode::SUCCESS

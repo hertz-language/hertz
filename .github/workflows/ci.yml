@@ -92,7 +92,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist, verify | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/hertz.exe" "dist/hertz.exe"
-          Compress-Archive -Path dist/hertz.exe -DestinationPath hertz-windows-x86_64.zip -Force
+          Push-Location dist
+          Compress-Archive -Path hertz.exe -DestinationPath ../hertz-windows-x86_64.zip -Force
+          Pop-Location
           (Get-FileHash "hertz-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLower() + "  hertz-windows-x86_64.zip" | Set-Content hertz-windows-x86_64.zip.sha256
           $expected = (Get-Content hertz-windows-x86_64.zip.sha256).Split(' ')[0]
           $actual = (Get-FileHash hertz-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()

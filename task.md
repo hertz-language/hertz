@@ -19,14 +19,14 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Lower the documented scalar subset into the current typed semantic IR.
 - [x] Reject unsupported source constructs; no Python or C fallback.
 - [-] Representative Python 3.14 grammar fixtures pass; full differential conformance and Hertz-owned AST/parser are deferred.
-- [ ] Improve structured diagnostics and preserve exact source spans through every frontend stage.
+- [!] Full structured diagnostics and source-span preservation through every frontend stage are deferred; current parser errors include locations and semantic errors identify functions/names.
 
 ### Static semantics
 - [x] Strict type algebra and typed semantic IR prototype.
 - [x] Function/local symbol scopes and supported scalar type checks.
 - [x] Argument and return type validation.
 - [x] Basic control-flow checks, all-path returns and unreachable-after-return diagnostics.
-- [-] Complete definite-assignment and flow-sensitive analysis for the supported subset.
+- [x] Current subset requires annotated initialized locals, checks use-before-declaration, verifies argument/return types, joins branch scopes, and checks all-path returns. Full flow-sensitive narrowing remains deferred.
 - [x] Document integer width/overflow, boolean conditions, evaluation order and entrypoint contract.
 
 ### Native compiler
@@ -44,17 +44,17 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 - [x] Remove `python_frontend.py` and Python frontend invocation from the CLI.
 - [x] Remove C source generation and C compiler invocation from the normal compile/run path.
 - [x] Linux tests compile and run with an empty `PATH`, no Python and no `CC`.
-- [x] Windows tests compile and run without Python or `CC`.
+- [x] Windows tests compile and run without Python or `CC` (hosted test suite).
 - [x] Add Linux and Windows archive packaging, checksum, extraction, doctor, compile/run and dependency checks to the regular CI workflow.
-- [ ] Verify both final packaged archives pass on the latest hosted CI run.
+- [ ] Verify both final packaged archives pass on the latest hosted CI run (run `52074762730`).
 
 ## 2. Release documentation and distribution
 - [x] Define the v0.0.3 scope and explicitly defer non-release capabilities.
 - [x] Update architecture decision and semantic subset documentation.
 - [x] Add machine-readable `docs/compatibility-matrix.json`.
 - [x] Add Linux and Windows installation instructions.
-- [-] Align README and human-readable compatibility matrix with the implementation; final review still pending.
-- [ ] Add `CHANGELOG.md` release notes and exact known limitations.
+- [x] Align README and human-readable compatibility matrix with the documented implementation scope.
+- [x] Add `CHANGELOG.md` release notes and exact known limitations.
 - [ ] Bump workspace/package version to 0.0.3 after candidate validation.
 - [ ] Verify release workflow packages the correct binary and checksum for each platform.
 - [ ] Verify archives contain only intended files and no Python frontend/runtime or C toolchain artifacts.
@@ -86,7 +86,7 @@ The authoritative scope is `docs/19-v0.0.3-release-scope.md`; semantic rules are
 These are retained as future work. They must not be represented as implemented or required for this experimental prototype.
 
 - [!] Hertz-owned lexer/tokenizer, parser, AST, error recovery, full Python grammar differential corpus and trivia preservation.
-- [!] Full Python semantics, generic constraints, overloads, inference, flow-sensitive narrowing, closures, classes, imports, modules, decorators, exceptions, async, generators, comprehensions and reflection.
+- [!] Full Python semantics, generic constraints, overloads, broad inference, flow-sensitive narrowing, closures, classes, imports, modules, decorators, exceptions, async, generators, comprehensions, reflection, full source-span diagnostics and parser recovery.
 - [!] General-purpose Hertz runtime crate, runtime ABI, heap/GC, strings, collections, object model, I/O, exceptions, concurrency and memory ownership system.
 - [!] Standard library and module/package resolution.
 - [!] `hertz.toml`, project scaffolding, dependency solver, lockfile, package cache, registry and package publishing.
@@ -107,4 +107,6 @@ These are retained as future work. They must not be represented as implemented o
 | 2026-12-27 | Windows native linker | MSVC `link.exe`, `mainCRTStartup`, `ExitProcess`, `kernel32.lib` | Cross-target checks passed; hosted native link/run pending |
 | 2026-12-27 | Removed Python frontend and C generation | CLI source, crate dependencies, tests and workflows | Implemented; final archive verification pending |
 | 2026-12-27 | Added `hertz doctor` | Platform-specific linker/CRT/SDK prerequisite checks | Implemented; Linux local verification and Windows CI test |
-| 2026-12-27 | Added release scope, install guide and capability matrix | `docs/19-v0.0.3-release-scope.md`, `docs/INSTALL.md`, `docs/compatibility-matrix.json` | Implemented; final consistency review pending |
+| 2026-12-27 | Added release scope, install guide, changelog and capability matrix | `docs/19-v0.0.3-release-scope.md`, `docs/INSTALL.md`, `CHANGELOG.md`, `docs/compatibility-matrix.json` | Implemented; final CI pending |
+| 2026-12-27 | Removed obsolete standalone Python stack-machine interpreter and bytecode sample | Deleted tracked `interpreter.py` and `test.hertz`; current examples use Python-syntax `.hz` | Removed from repository |
+| 2026-12-27 | Rewrote language/type/runtime docs to distinguish v0.0.3 prototype from future runtime architecture | `docs/02`, `03`, `04`, `15`, `ROADMAP.md` | Updated; final consistency review pending |

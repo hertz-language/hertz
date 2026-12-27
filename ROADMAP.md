@@ -1,14 +1,22 @@
 # Hertz roadmap
 
-Current baseline: v0.0.1 is the original repository bootstrap. The working tree now contains an experimental Python 3.14 grammar frontend and C11 native-executable proof of concept; this is not full Python semantic compatibility.
+## Current milestone — v0.0.3 experimental native compiler
 
-1. Stabilize the bootstrap native scalar subset and end-to-end CI.
-2. Expand and test Python-compatible semantics incrementally.
-3. Replace the compile-time Python AST dependency with an independent Hertz parser.
-4. Define typed HIR/IR, verifier, ownership model and diagnostics.
-5. Replace the temporary C emitter with the selected native backend and independent runtime.
-6. Implement package resolution, native ABI and Python dependency classification.
-7. Implement HME migration analysis and behavioral test-parity tooling.
-8. Migrate compiler components into Hertz and achieve self-hosting.
+The v0.0.3 branch replaces the v0.0.2 Python AST + C bootstrap with a Rust-native parser adapter, restricted static checker, Cranelift object backend, and native Linux/Windows x86_64 linkers. It targets only the executable subset documented in `docs/19-v0.0.3-release-scope.md`.
 
-Every feature is labelled implemented, experimental, planned or unsupported. Full Python grammar support must never be represented as full Python runtime compatibility.
+Release gates and current status are tracked in [`task.md`](task.md). Do not create the v0.0.3 tag until the exact Linux and Windows builds, native link/run tests, archive checksums, extraction tests, and dependency inspections pass.
+
+## Follow-on milestones
+
+1. Build a Hertz-owned parser, AST, source mapping, structured diagnostics and full grammar conformance corpus.
+2. Expand static semantics and define a backend-independent verified MIR.
+3. Implement the independent Hertz runtime, strings, collections, memory ownership and standard library.
+4. Add module/import resolution and a reproducible package manager.
+5. Add formatter, linter, test runner, documentation generator, LSP and debugger.
+6. Benchmark compiler/runtime behavior with reproducible methodology before making performance claims.
+7. Implement HME migration tooling and eventually self-host compiler components.
+8. Expand targets to macOS and ARM64 after the Linux/Windows ABI and runtime contracts stabilize.
+
+## Compatibility policy
+
+Every capability must be classified independently as parsed, type-checked, lowered, runtime-supported and standard-library-supported. Full Python grammar syntax must never be presented as full Python semantic or runtime compatibility. No CPython fallback is permitted.
