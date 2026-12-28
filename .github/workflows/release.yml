@@ -26,11 +26,6 @@ jobs:
             toolchain: 1.100.1-x86_64-pc-windows-msvc
             asset: hz-windows-x86_64
             archive: zip
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            toolchain: 1.100.1
-            asset: hz-linux-aarch64
-            archive: tar.gz
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -183,4 +178,4 @@ jobs:
           generate_release_notes: true
           files: dist/*
           body: |
-            Hertz v0.0.5 experimental typed-language release for Linux x86_64 (glibc and musl), Linux ARM64 (glibc), and Windows x86_64. Hertz uses Python-style syntax for a selected language profile, strict static checking, explicit Any as a dynamic type-system escape hatch, and basic local scalar inference. Function parameters and return types require explicit annotations. Any is not natively executable yet; the Cranelift backend supports only the documented native subset and rejects Any explicitly. The CLI includes stable-release self-update and SHA-256-verifying Linux and Windows installers. The public parser and semantic lowering use the Hertz-owned Rust lexer/parser/AST for the selected syntax profile; the parser does not target complete Python grammar. Linux linking requires GNU ld and glibc development startup objects; Windows linking requires the MSVC linker and Windows SDK.
+            Hertz v0.0.5 experimental typed-language release for Linux x86_64 (glibc and musl) and Windows x86_64. Hertz uses Python-style syntax for a selected language profile, strict static checking, explicit Any as a dynamic type-system escape hatch, and basic local scalar inference. Function parameters and return types require explicit annotations. Any is not natively executable yet; the Cranelift backend supports only the documented native subset and rejects Any explicitly. The CLI includes stable-release self-update and SHA-256-verifying Linux and Windows installers. The public parser and semantic lowering use the Hertz-owned Rust lexer/parser/AST for the selected syntax profile; the parser does not target complete Python grammar. Linux linking requires GNU ld and glibc development startup objects; Windows linking requires the MSVC linker and Windows SDK.
