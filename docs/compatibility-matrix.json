@@ -386,5 +386,13 @@
     "Any_inferred": false,
     "object_is_dynamic": false,
     "ownership_applies_to_Any": true
-  }
+  },
+  "host_validation_targets": [
+    {
+      "target": "aarch64-apple-darwin",
+      "ci_status": "new-hosted-host-build-validation-pending",
+      "native_program_linking": "not-supported",
+      "release_status": "not-published"
+    }
+  ]
 }
