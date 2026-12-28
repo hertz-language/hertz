@@ -2,6 +2,18 @@
 
 All notable Hertz changes are recorded here.
 
+## [0.0.6] — 2026-12-29
+
+### Release Status
+- Planned runtime and networking milestone only; not released. See `docs/runtime-0.0.6-target.json` and RFC 0001 for required implementation and acceptance gates.
+- Do not create tag `v0.0.6` until Hertz source programs can import the standard library, bind to loopback, accept and answer real HTTP requests on all claimed targets.
+
+### Planned
+- Versioned generated-code runtime ABI with explicit ownership and error contracts.
+- Hertz-source standard library for strings/bytes/collections, imports, JSON and URL parsing.
+- Synchronous TCP listener/stream APIs and HTTP/1.1 parsing/serialization for Linux x86_64 and Windows x86_64.
+- Real Hertz-source loopback network and HTTP conformance tests.
+
 ## [0.0.5] — 2026-12-27
 
 ### Added
