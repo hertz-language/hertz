@@ -1,0 +1,37 @@
+name: Miri
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/miri.yml"
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: miri-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  miri:
+    if: ${{ github.repository == 'hertz-language/hertz' || github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
+        with:
+          components: miri
+      - name: Prepare Miri
+        run: cargo miri setup
+      - name: Test pure Rust compiler components under Miri
+        run: cargo miri test --locked -p hertz-parser -p hertz-types -p hertz-diagnostics -p hertz-mir -p hertz-semantic
