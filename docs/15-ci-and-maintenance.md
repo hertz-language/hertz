@@ -17,6 +17,7 @@ A passing compiler build on macOS does not imply Hertz programs can be linked or
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `ci.yml` | PRs to main/develop/staging, pushes to those branches, manual | Formatting, Clippy, tests, release builds, installer checks, native smoke tests |
+| `workflow-validation.yml` | Workflow changes, weekly, manual | actionlint and full-SHA Action pin enforcement |
 | `secret-scan.yml` | PR, branch pushes, manual | Full-history Gitleaks scan |
 | `security-audit.yml` | Cargo dependency changes, branch pushes, weekly, manual | RustSec advisory audit of Cargo.lock |
 | `fuzz.yml` | Parser/fuzz changes, weekly, manual | Fuzz the Hertz-owned parser |
