@@ -18,7 +18,14 @@ case "$(uname -m)" in
       ASSET="hz-linux-x86_64.tar.gz"
     fi
     ;;
-  *) echo "Unsupported Linux architecture: $(uname -m). Current release provides x86_64 only." >&2; exit 1 ;;
+  aarch64|arm64)
+    if ldd --version 2>&1 | grep -qi musl; then
+      echo "Linux ARM64 musl is not currently a published Hertz target; use a glibc-based distribution." >&2
+      exit 1
+    fi
+    ASSET="hz-linux-aarch64.tar.gz"
+    ;;
+  *) echo "Unsupported Linux architecture: $(uname -m). Supported release targets: x86_64 and aarch64 (glibc)." >&2; exit 1 ;;
 esac
 
 if [ "$VERSION" = "latest" ]; then
