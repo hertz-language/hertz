@@ -7,10 +7,10 @@ The CI pipeline validates the Hertz compiler as a Rust program on each host plat
 - Linux x86_64 glibc: compiler build and generated-program smoke tests.
 - Linux x86_64 musl: static CLI artifact validation; generated-program linking is not declared supported.
 - Windows x86_64 MSVC: compiler build and generated-program smoke tests.
-- Linux ARM64 glibc: compiler-host build validation only; native linking is not implemented yet.
-- macOS ARM64: compiler host-build validation only. Hertz-generated native program linking is not declared supported yet.
+- Linux ARM64 glibc: compiler-host build and test-binary compilation only; native linking and architecture-specific test execution are not implemented yet.
+- macOS ARM64: compiler-host build and test-binary compilation only. Hertz-generated native program linking and architecture-specific codegen test execution are not declared supported yet.
 
-A passing compiler build on macOS does not imply Hertz programs can be linked or executed on macOS.
+A passing compiler build or test-binary compilation on ARM64/macOS does not imply that Hertz-generated programs can be linked or executed there. Host-validation jobs use `cargo test --no-run` because current codegen tests assert x86_64-specific object properties.
 
 ## Workflows
 
@@ -67,8 +67,8 @@ cargo +nightly miri test -p hertz-parser -p hertz-types -p hertz-diagnostics -p 
 
 ## Deliberate limitations
 
-- Linux ARM64 is compiler-host validation only; native linking and release distribution remain unsupported.
-- macOS is compiler-host-build validation only until the Hertz native linker supports Mach-O and the platform SDK contract is implemented.
+- Linux ARM64 is compiler-host and test-compilation validation only; native linking, test execution, and release distribution remain unsupported.
+- macOS is compiler-host and test-compilation validation only until the Hertz native linker supports Mach-O and architecture-aware codegen tests are implemented.
 - Windows ARM64 and Linux ARM64 musl are not release targets.
 - Performance benchmarks are not merge-blocking until stable baselines and variance thresholds exist.
 - Miri only covers selected pure Rust components; it does not validate Cranelift-generated programs or platform linkers.
