@@ -302,17 +302,6 @@
         "kernel32.lib"
       ],
       "ci_status": "cross-target-check-passed-hosted-windows-run-pending"
-    },
-    {
-      "target": "aarch64-unknown-linux-gnu",
-      "linker": "GNU ld",
-      "prerequisites": [
-        "Ubuntu ARM64 hosted runner or compatible ARM64 Linux host",
-        "binutils",
-        "glibc development startup objects"
-      ],
-      "ci_status": "new-hosted-validation-pending",
-      "release_status": "planned-not-yet-published"
     }
   ],
   "runtime": {
@@ -389,8 +378,14 @@
   },
   "host_validation_targets": [
     {
+      "target": "aarch64-unknown-linux-gnu",
+      "ci_status": "new-hosted-compiler-build-validation-pending",
+      "native_program_linking": "not-supported",
+      "release_status": "not-published"
+    },
+    {
       "target": "aarch64-apple-darwin",
-      "ci_status": "new-hosted-host-build-validation-pending",
+      "ci_status": "new-hosted-compiler-build-validation-pending",
       "native_program_linking": "not-supported",
       "release_status": "not-published"
     }
