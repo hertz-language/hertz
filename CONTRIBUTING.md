@@ -20,14 +20,48 @@ Hertz is an experimental native compiler project. Contributions must preserve th
 
 ## Local validation
 
+Run the deterministic checks before opening a pull request:
+
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+cargo build --locked --workspace --release
 python3 scripts/validate_task_inventory.py
+sh -n scripts/install-hz.sh
 ```
 
-Run platform-specific build and native execution tests for every target affected by the change. A Linux cross-target type check is not a substitute for running the Windows CI job.
+If you change Rust dependencies, also run:
+
+```sh
+cargo audit
+```
+
+For parser changes, run a short fuzz session when nightly Rust and cargo-fuzz are installed:
+
+```sh
+cargo +nightly fuzz run parse_module -- -max_total_time=120
+```
+
+Run platform-specific build and native execution tests for every target affected by the change. A Linux cross-target type check is not a substitute for running the Windows or native ARM64/macOS compiler-host CI job.
+
+## Pull request titles
+
+Use the conventional title format:
+
+```text
+type(scope): short imperative summary
+```
+
+Examples:
+
+- `feat(parser): improve syntax diagnostics`
+- `fix(runtime): reject invalid ownership transition`
+- `test(compiler): add negative MIR fixtures`
+- `docs: clarify Python syntax profile`
+- `ci: pin workflow dependencies`
+
+Allowed types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`.
 
 ## Pull request checklist
 
