@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/hertz-language/hertz/tree/main/docs
+    about: Read the language, architecture and contributor documentation.
+  - name: Security vulnerability
+    url: https://github.com/hertz-language/hertz/blob/main/SECURITY.md
+    about: Follow private vulnerability reporting instructions. Do not disclose vulnerabilities publicly.
+  - name: Existing issues
+    url: https://github.com/hertz-language/hertz/issues
+    about: Search existing issues before opening a new report.

@@ -1,13 +1,10 @@
 ## Summary
-
 <!-- What does this change do and why? -->
 
 ## Related issue
-
-<!-- Link related issue(s), or write N/A. -->
+<!-- Link issue(s), or write N/A. -->
 
 ## Change type
-
 - [ ] Bug fix
 - [ ] Feature
 - [ ] Documentation
@@ -16,13 +13,23 @@
 - [ ] Build / CI
 - [ ] Breaking change
 
+## Reproducibility and compatibility
+- [ ] Problem and reproduction steps are documented.
+- [ ] Change is focused and independently reviewable.
+- [ ] Compatibility impact and implementation boundaries are explained.
+
 ## Validation
+- [ ] Positive tests added or updated.
+- [ ] Negative, boundary and regression tests added where applicable.
+- [ ] Formatting, Clippy and workspace tests run.
+- [ ] Platform-specific tests run for affected targets, or limitations are stated.
+- [ ] Documentation, examples and compatibility matrix updated where applicable.
 
-- [ ] Tests added or updated where applicable
-- [ ] Relevant checks run locally
-- [ ] Documentation/examples updated where applicable
-- [ ] No credentials, tokens, or private data included
+## Language and runtime safety
+- [ ] Python-style Hertz syntax is preserved; no custom source syntax introduced.
+- [ ] No CPython fallback or C-source generation introduced.
+- [ ] Unsafe code, native ABI, ownership and platform assumptions are documented.
+- [ ] Required RFC accepted for language, ABI, package or standard-library API changes.
 
-## Compatibility and risk
-
-<!-- API changes, migration notes, supported versions, security or performance impact. -->
+## Security
+- [ ] No credentials, tokens or private data included.

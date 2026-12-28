@@ -132,3 +132,9 @@ Use hz self-update --check to check for a stable release, or hz self-update to d
 - Optimization correctness policy: docs/36-optimization-policy.md
 - Native extension author guide (proposal only): docs/37-native-extension-author-guide.md
 - Package publishing guide (planned workflow): docs/38-package-publishing-guide.md
+
+## Contributing
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the detailed [Contributor Guide](docs/CONTRIBUTOR_GUIDE.md). The intended GitHub label taxonomy is documented in [CONTRIBUTION_LABELS.md](docs/CONTRIBUTION_LABELS.md).
+
+Community process: [Community Operations](docs/COMMUNITY_OPERATIONS.md). GitHub Discussions and Projects V2 availability must be verified by organization maintainers.
