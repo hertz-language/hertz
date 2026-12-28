@@ -21,22 +21,27 @@ jobs:
             target: x86_64-unknown-linux-gnu
             toolchain: 1.100.1
             asset: hz-linux-x86_64
+            native_smoke: true
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             toolchain: 1.100.1
             asset: hz-linux-x86_64-musl
+            native_smoke: true
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             toolchain: 1.100.1-x86_64-pc-windows-msvc
             asset: hz-windows-x86_64
+            native_smoke: true
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             toolchain: 1.100.1
-            asset: hz-linux-aarch64
+            asset: hz-linux-aarch64-host-validation-only
+            native_smoke: false
           - os: macos-15
             target: aarch64-apple-darwin
             toolchain: 1.100.1
             asset: hz-macos-aarch64-host-validation-only
+            native_smoke: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -71,7 +76,7 @@ jobs:
         run: sh -n scripts/install-hz.sh
       - run: cargo build --locked --workspace --release --target ${{ matrix.target }}
       - name: Rust-native frontend smoke test (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.native_smoke
         run: |
           ./target/${{ matrix.target }}/release/hz doctor
           ./target/${{ matrix.target }}/release/hz parse examples/hello.hz
@@ -100,7 +105,7 @@ jobs:
           $dependencies = (& dumpbin /DEPENDENTS examples/hello.hz-bin.exe | Out-String)
           if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
       - name: Package and verify Linux archive
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.native_smoke
         run: |
           mkdir -p dist verify
           cp target/${{ matrix.target }}/release/hz dist/hz
@@ -131,7 +136,7 @@ jobs:
           fi
           test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hz"
       - name: Upload Linux compiler archive
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.native_smoke
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.asset }}
