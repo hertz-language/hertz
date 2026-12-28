@@ -5,6 +5,9 @@
 //! mutation uses &mut. This is an internal Rust API, not yet the stable
 //! generated-code ABI; that boundary must be frozen separately.
 
+pub mod http;
+pub mod network;
+
 use std::collections::BTreeMap;
 use std::fmt;
 

@@ -5,14 +5,16 @@ All notable Hertz changes are recorded here.
 ## [0.0.6] — 2026-12-29
 
 ### Release Status
-- Planned runtime and networking milestone only; not released. See `docs/runtime-0.0.6-target.json` and RFC 0001 for required implementation and acceptance gates.
+- Not released. Internal Rust runtime now contains owned TCP listener/stream wrappers, bounded reads, and a bounded HTTP/1.0/1.1 request parser/response serializer subset with loopback and parser tests.
+- These APIs are not available to generated Hertz programs: stable runtime ABI, source imports, JSON/URL standard-library modules, HTTP-source integration, Windows runtime execution and release gates remain incomplete.
+- Do not create tag `v0.0.6` until Hertz source programs can import the standard library, bind to loopback, accept and answer real HTTP requests on all claimed targets.
 - Do not create tag `v0.0.6` until Hertz source programs can import the standard library, bind to loopback, accept and answer real HTTP requests on all claimed targets.
 
 ### Planned
 - Versioned generated-code runtime ABI with explicit ownership and error contracts.
 - Hertz-source standard library for strings/bytes/collections, imports, JSON and URL parsing.
-- Synchronous TCP listener/stream APIs and HTTP/1.1 parsing/serialization for Linux x86_64 and Windows x86_64.
-- Real Hertz-source loopback network and HTTP conformance tests.
+- Stable versioned generated-code ABI and Hertz-source standard-library linking.
+- JSON and URL modules, Windows-native runtime integration, and real Hertz-source loopback/HTTP conformance tests.
 
 ## [0.0.5] — 2026-12-27
 

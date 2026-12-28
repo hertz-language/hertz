@@ -5,6 +5,8 @@
 Hertz is an experimental, strictly statically typed native-compilation language with Python-style syntax. Hertz supports a deliberately selected Python syntax profile, not all Python syntax or runtime behavior. Source files use the .hz extension; the compiler and runtime are implemented in Rust.
 
 > **Current development:** v0.0.5 adds the strict static typing policy, explicit Any escape hatch, basic local inference, CLI self-update and Linux/Windows installers. These additions are under verification and are not released yet.
+>
+> **v0.0.6 runtime work:** internal Rust TCP and bounded HTTP primitives are now under test. They are not yet importable from `.hz` source; v0.0.6 is not released.
 
 The v0.0.4 release CLI is named `hz`; the historical v0.0.3 release used the executable name `hertz`.
 
@@ -127,6 +129,7 @@ Use hz self-update --check to check for a stable release, or hz self-update to d
 - Branch policy: docs/31-branch-policy.md
 - Package manifest/versioning proposal: docs/32-package-manifest-and-versioning.md
 - Module resolution policy: docs/35-module-resolution-policy.md
+- Runtime networking implementation status: docs/40-runtime-networking-implementation.md
 - Benchmark methodology: docs/33-benchmark-methodology.md
 - Self-hosting exit criteria: docs/34-self-hosting-exit-criteria.md
 - Optimization correctness policy: docs/36-optimization-policy.md

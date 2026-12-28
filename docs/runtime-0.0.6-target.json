@@ -1,22 +1,70 @@
 {
   "schema_version": 1,
   "release": "0.0.6-planned",
-  "status": "runtime-networking-in-development",
-  "note": "This is a target contract, not a claim that networking APIs are implemented. Each feature remains unsupported until Hertz-source compile and execution tests pass.",
+  "status": "runtime-networking-primitives-implemented-in-rust; Hertz-source-integration-blocked",
+  "note": "TCP loopback primitives and a bounded HTTP/1.1 request/response subset now exist as internal Rust APIs with tests. They are not exposed through a generated-code ABI and cannot be imported from Hertz source. This is not a release candidate.",
   "baseline": "0.0.5",
   "target_runtime_features": [
-    {"feature": "versioned generated-code runtime ABI", "required": true, "status": "not-implemented"},
-    {"feature": "owned UTF-8 strings", "required": true, "status": "internal-value-only"},
-    {"feature": "owned byte buffers", "required": true, "status": "internal-value-only"},
-    {"feature": "list and map runtime operations", "required": true, "status": "internal-value-only"},
-    {"feature": "explicit result and I/O error values", "required": true, "status": "not-implemented"},
-    {"feature": "Hertz source imports and standard-library linking", "required": true, "status": "not-implemented"},
-    {"feature": "JSON encoding and decoding", "required": true, "status": "not-implemented"},
-    {"feature": "URL and query parsing", "required": true, "status": "not-implemented"},
-    {"feature": "TCP listener and stream API", "required": true, "status": "not-implemented"},
-    {"feature": "HTTP/1.1 parser and serializer", "required": true, "status": "not-implemented"},
-    {"feature": "Linux x86_64 networking backend", "required": true, "status": "not-implemented"},
-    {"feature": "Windows x86_64 networking backend", "required": true, "status": "not-implemented"}
+    {
+      "feature": "versioned generated-code runtime ABI",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "owned UTF-8 strings",
+      "required": true,
+      "status": "internal-value-only"
+    },
+    {
+      "feature": "owned byte buffers",
+      "required": true,
+      "status": "internal-value-only"
+    },
+    {
+      "feature": "list and map runtime operations",
+      "required": true,
+      "status": "internal-value-only"
+    },
+    {
+      "feature": "explicit result and I/O error values",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "Hertz source imports and standard-library linking",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "JSON encoding and decoding",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "URL and query parsing",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "TCP listener and stream API",
+      "required": true,
+      "status": "rust-internal-api-and-loopback-tests; no-hertz-abi"
+    },
+    {
+      "feature": "HTTP/1.1 parser and serializer",
+      "required": true,
+      "status": "rust-internal-bounded-subset; no-hertz-abi"
+    },
+    {
+      "feature": "Linux x86_64 networking backend",
+      "required": true,
+      "status": "rust-std-backend-tested-loopback; no-hertz-source-test"
+    },
+    {
+      "feature": "Windows x86_64 networking backend",
+      "required": true,
+      "status": "not-implemented"
+    }
   ],
   "release_gate": "A Hertz .hz program must import the standard-library APIs, bind loopback, accept and answer a real HTTP request on each claimed target."
 }
