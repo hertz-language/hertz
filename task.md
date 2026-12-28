@@ -404,9 +404,9 @@ Workflow files are implementation; green hosted runs are verification. Do not ma
 - [ ] Run locked Rust formatting, Clippy, tests and release builds.
 - [ ] Validate the machine-readable compatibility matrix in CI.
 - [ ] Run RustSec cargo audit on Cargo changes and weekly.
-- [ ] Add Linux ARM64 native-host CI and release artifact validation.
+- [ ] Add Linux ARM64 compiler-host build validation; keep release publishing disabled until ARM64 native linking is implemented.
 - [ ] Add macOS ARM64 compiler-host build validation without claiming Hertz program linker support.
-- [ ] Extend the Linux installer to select the ARM64 release asset and reject unsupported ARM64 musl systems.
+- [ ] Extend the Linux installer only after an ARM64 native-linker implementation and release artifact are verified.
 - [ ] Verify release archives, checksums, extraction and CLI execution on every published target.
 
 ### P1 — Compiler robustness
