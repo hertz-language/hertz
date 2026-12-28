@@ -1,39 +1,47 @@
 # Contributing to Hertz
 
-Hertz is an experimental native compiler project. Contributions must preserve the project constraint: **Hertz source uses Python-compatible syntax**. Do not add custom `fn`, `let`, brace-delimited blocks, `struct`, `trait` or `impl` source syntax, and do not add CPython or C-source fallbacks.
+Hertz is an experimental native compiler project. Hertz source uses a deliberately selected Python-style syntax profile; the compiler and runtime are implemented in Rust. Read the [Contributor Guide](docs/CONTRIBUTOR_GUIDE.md), [compatibility matrix](docs/compatibility-matrix.json), [RFC policy](docs/rfcs/README.md) and [security policy](SECURITY.md) before starting.
 
-## Before contributing
+## Choose a contribution track
 
-1. Read `README.md`, `task.md`, `ROADMAP.md` and the relevant documents under `docs/`.
-2. Check open issues and RFCs to avoid duplicating work or implementing an unreviewed language change.
-3. For grammar, type-system, runtime ABI, package format or standard-library API changes, submit an RFC under `docs/rfcs/` before implementation.
-4. Keep pull requests focused and identify dependencies and the milestone they advance.
+- **Compiler / Rust:** lexer, parser, semantic analysis, HIR/MIR, verifier, Cranelift backend and CLI.
+- **Testing:** parser fixtures, diagnostics, integration tests, regression tests and platform validation.
+- **Documentation:** installation, examples, architecture and accurate implementation boundaries.
+- **Tooling / CI:** development environments, setup scripts, validation, release automation and security.
+
+## First contribution
+
+1. Search open issues and pull requests for duplicate work.
+2. Select a bounded issue and confirm scope/assignment with maintainers.
+3. Create a focused branch from the current default branch.
+4. Implement the smallest change with tests for positive, negative, boundary and regression behavior.
+5. Run `./scripts/dev-setup.sh` once, then `./scripts/validate.sh`.
+6. Update documentation and compatibility records only when behavior is verified.
+7. Open a pull request using the repository template and explain compatibility, validation and platform assumptions.
 
 ## Engineering requirements
 
-- Preserve existing behavior unless the change explicitly documents a compatibility change.
+- Preserve Python-style Hertz source. Do not add custom `fn`, `let`, brace-delimited blocks, `struct`, `trait` or `impl` source syntax.
+- Do not add CPython runtime/parser fallbacks or C-source generation.
 - Reject unsupported constructs; never silently miscompile or fall back to Python.
-- Add positive, negative, boundary and regression tests.
-- Keep the compatibility matrix and task checklist consistent with actual behavior.
-- Do not mark a feature complete based only on parsing or documentation.
+- Parser acceptance does not imply semantic validity or executable support.
 - Document unsafe code, native ABI, memory ownership and platform assumptions.
+- Keep task status, compatibility matrices and documentation consistent with verified behavior.
 
-## Local validation
+## RFC gate
+
+An accepted RFC is required before implementation changes to source syntax, semantics, type-system rules, runtime ABI, package format or public standard-library APIs.
+
+## Validation
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-python3 scripts/validate_task_inventory.py
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
 ```
 
-Run platform-specific build and native execution tests for every target affected by the change. A Linux cross-target type check is not a substitute for running the Windows CI job.
+Run platform-specific build and native execution tests for every target affected. A cross-target type check is not a substitute for the corresponding hosted CI job.
 
-## Pull request checklist
+## Community and security
 
-- [ ] Scope and compatibility impact are explained.
-- [ ] Relevant RFC is accepted where required.
-- [ ] Tests cover success, failure and boundary behavior.
-- [ ] Documentation and runnable examples are updated.
-- [ ] `task.md` and compatibility matrices reflect verified status.
-- [ ] No CPython fallback or C-source generation was introduced.
+Use GitHub issues and pull requests as the source of truth. Confirm GitHub Discussions and organization-wide community channels in organization settings before claiming they are enabled. Report vulnerabilities privately using [SECURITY.md](SECURITY.md).

@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a reproducible compiler, CLI or documentation defect.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Check the compatibility matrix first. Parser acceptance does not imply executable support."
+  - type: input
+    id: version
+    attributes:
+      label: Hertz version and commit
+      placeholder: "hz --version and commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [lexer, parser, diagnostics, type-system, HIR/MIR, verifier, Cranelift backend, runtime, CLI, installer, documentation, CI]
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, Rust toolchain and linker.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Hertz source and reproduction steps
+      description: Include a minimal .hz file and exact command.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and complete diagnostic
+    validations:
+      required: true
