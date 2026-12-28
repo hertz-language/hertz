@@ -7,7 +7,7 @@ The CI pipeline validates the Hertz compiler as a Rust program on each host plat
 - Linux x86_64 glibc: compiler build and generated-program smoke tests.
 - Linux x86_64 musl: static CLI artifact validation; generated-program linking is not declared supported.
 - Windows x86_64 MSVC: compiler build and generated-program smoke tests.
-- Linux ARM64 glibc: new CI and release target; status remains pending until hosted CI and release validation pass.
+- Linux ARM64 glibc: compiler-host build validation only; native linking is not implemented yet.
 - macOS ARM64: compiler-host validation only; not a published compiler or generated-program target.
 - macOS ARM64: compiler host-build validation only. Hertz-generated native program linking is not declared supported yet.
 
@@ -67,7 +67,7 @@ cargo +nightly miri test -p hertz-parser -p hertz-types -p hertz-diagnostics -p 
 
 ## Deliberate limitations
 
-- Linux ARM64 is not declared supported until hosted CI and release workflows pass.
+- Linux ARM64 is compiler-host validation only; native linking and release distribution remain unsupported.
 - macOS is compiler-host-build validation only until the Hertz native linker supports Mach-O and the platform SDK contract is implemented.
 - Windows ARM64 and Linux ARM64 musl are not release targets.
 - Performance benchmarks are not merge-blocking until stable baselines and variance thresholds exist.
