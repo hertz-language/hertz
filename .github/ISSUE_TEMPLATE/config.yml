@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/hertz-language/hertz/security/advisories/new
+    about: Report security issues privately. Do not publish exploit details in public issues.
+  - name: Documentation
+    url: https://hertz.strix.website/
+    about: Read the Hertz documentation before opening a support issue.
