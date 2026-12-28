@@ -32,6 +32,6 @@ jobs:
         with:
           components: miri
       - name: Prepare Miri
-        run: cargo miri setup
+        run: cargo +nightly miri setup
       - name: Test pure Rust compiler components under Miri
-        run: cargo miri test --locked -p hertz-parser -p hertz-types -p hertz-diagnostics -p hertz-mir -p hertz-semantic
+        run: cargo +nightly miri test --locked -p hertz-parser -p hertz-types -p hertz-diagnostics -p hertz-mir -p hertz-semantic
