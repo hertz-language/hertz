@@ -155,14 +155,14 @@ jobs:
           if-no-files-found: error
       - name: Upload Linux installer
         if: matrix.target == 'x86_64-unknown-linux-gnu'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: hz-linux-installer
           path: scripts/install-hz.sh
           if-no-files-found: error
       - name: Upload Windows installer
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: hz-windows-installer
           path: scripts/install-hz.ps1
