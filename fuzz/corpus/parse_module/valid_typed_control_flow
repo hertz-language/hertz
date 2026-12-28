@@ -1,0 +1,9 @@
+def add(left: int, right: int) -> int:
+    total = left + right
+    if total > 0:
+        return total
+    else:
+        return 0
+
+def main() -> int:
+    return add(20, 22)

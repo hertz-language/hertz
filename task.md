@@ -392,3 +392,43 @@ These are sequencing priorities, not a replacement for the full checklist:
 - Windows hosted tests, PowerShell installer execution and Windows native link/run tests remain required before release publication.
 
 - Repository metadata checks (changelog/version/date validation, compatibility matrix targets and mandatory standard-library inventory) now run as Rust integration tests. Removed Python-based CI validators and Python setup from CI/release workflows.
+
+
+## 15. Repository engineering automation and platform hardening
+
+Workflow files are implementation; green hosted runs are verification. Do not mark platform support complete from a workflow definition alone.
+
+### P0 — CI and supply-chain baseline
+- [ ] Pin every third-party GitHub Action used by CI, release and security workflows to a verified full commit SHA.
+- [ ] Keep CI token permissions read-only and scope write permissions to dedicated jobs.
+- [ ] Run locked Rust formatting, Clippy, tests and release builds.
+- [ ] Validate the machine-readable compatibility matrix in CI.
+- [ ] Run RustSec cargo audit on Cargo changes and weekly.
+- [ ] Add Linux ARM64 compiler-host build validation; keep release publishing disabled until ARM64 native linking is implemented.
+- [ ] Add macOS ARM64 compiler-host build validation without claiming Hertz program linker support.
+- [ ] Extend the Linux installer only after an ARM64 native-linker implementation and release artifact are verified.
+- [ ] Verify release archives, checksums, extraction and CLI execution on every published target.
+
+### P1 — Compiler robustness
+- [ ] Add a reproducible parser fuzz target and scheduled fuzz workflow.
+- [ ] Expand fuzzing to semantic analysis, MIR and code generation with bounded, valid generators.
+- [ ] Add scheduled Miri tests for pure Rust compiler components.
+- [ ] Expand positive, negative, boundary and regression fixtures for the selected Hertz syntax profile.
+- [ ] Add Python 3.14 selected-profile conformance coverage without claiming full Python compatibility.
+- [ ] Establish stable benchmark baselines, variance reporting and non-flaky regression thresholds.
+- [ ] Evaluate sanitizer and Miri findings; fix issues before enabling stricter gates.
+
+### P1 — Contributor automation
+- [ ] Add structured bug and feature issue forms.
+- [ ] Auto-assign bug reports to the repository maintainer.
+- [ ] Welcome first-time contributors with contribution and test guidance.
+- [ ] Label PRs by changed files using existing repository labels.
+- [ ] Validate conventional PR titles.
+- [ ] Add stale issue reminders only after defining exemptions and maintainer policy.
+
+### P2 — Future platform and release maturity
+- [ ] Implement and validate Mach-O native linking before publishing macOS Hertz program binaries.
+- [ ] Evaluate Windows ARM64 and Linux ARM64 musl only after linker/toolchain support is demonstrated.
+- [ ] Add release provenance/attestation and verify artifacts from the exact release tag.
+- [ ] Add post-release installation smoke tests on clean environments.
+- [ ] Add compatibility tests against dependent Hertz ecosystem repositories after their CI contracts are available.

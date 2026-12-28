@@ -1,0 +1,37 @@
+name: Parser Fuzzing
+
+on:
+  pull_request:
+    paths:
+      - "crates/hertz-parser/**"
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parser-fuzz-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parser-fuzz:
+    if: ${{ github.repository == 'hertz-language/hertz' || github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@433b34784f5b975f1a98afdfcd8723899f9db394 # nightly
+        with:
+          components: llvm-tools-preview
+      - name: Install cargo-fuzz
+        run: cargo +nightly install cargo-fuzz --locked
+      - name: Fuzz Hertz parser
+        env:
+          FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '300' || '60' }}
+        run: cargo +nightly fuzz run parse_module -- -max_total_time="$FUZZ_SECONDS" -print_final_stats=1

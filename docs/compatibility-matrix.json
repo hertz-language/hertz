@@ -23,12 +23,14 @@
     "object_format": {
       "linux-x86_64": "ELF",
       "windows-x86_64": "COFF",
-      "linux-x86_64-musl": "ELF"
+      "linux-x86_64-musl": "ELF",
+      "linux-aarch64": "ELF"
     },
     "linkers": {
       "linux-x86_64": "GNU ld + glibc startup objects",
       "windows-x86_64": "MSVC link.exe + Windows SDK kernel32.lib",
-      "linux-x86_64-musl": "Static musl CLI artifact; generated native linking on musl hosts is not yet supported"
+      "linux-x86_64-musl": "Static musl CLI artifact; generated native linking on musl hosts is not yet supported",
+      "linux-aarch64": "GNU ld + glibc development startup objects"
     }
   },
   "features": [
@@ -373,5 +375,19 @@
     "Any_inferred": false,
     "object_is_dynamic": false,
     "ownership_applies_to_Any": true
-  }
+  },
+  "host_validation_targets": [
+    {
+      "target": "aarch64-unknown-linux-gnu",
+      "ci_status": "new-hosted-compiler-build-validation-pending",
+      "native_program_linking": "not-supported",
+      "release_status": "not-published"
+    },
+    {
+      "target": "aarch64-apple-darwin",
+      "ci_status": "new-hosted-compiler-build-validation-pending",
+      "native_program_linking": "not-supported",
+      "release_status": "not-published"
+    }
+  ]
 }
