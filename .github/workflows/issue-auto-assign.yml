@@ -2,7 +2,7 @@ name: Assign Bug Reports
 
 on:
   issues:
-    types: [labeled]
+    types: [opened, labeled]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   assign-maintainer:
-    if: ${{ github.repository == 'hertz-language/hertz' && github.event.label.name == 'bug' && !github.event.issue.pull_request }}
+    if: ${{ github.repository == 'hertz-language/hertz' && (contains(github.event.issue.labels.*.name, 'bug') || github.event.label.name == 'bug') && !github.event.issue.pull_request }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
