@@ -1,0 +1,74 @@
+# 15 — CI, platform validation and repository automation
+
+## Current compiler support boundary
+
+The CI pipeline validates the Hertz compiler as a Rust program on each host platform. It only runs Hertz-generated native executable smoke tests on platforms whose native linker integration is implemented and declared in `docs/compatibility-matrix.json`.
+
+- Linux x86_64 glibc: compiler build and generated-program smoke tests.
+- Linux x86_64 musl: static CLI artifact validation; generated-program linking is not declared supported.
+- Windows x86_64 MSVC: compiler build and generated-program smoke tests.
+- Linux ARM64 glibc: new CI and release target; status remains pending until hosted CI and release validation pass.
+- macOS ARM64: compiler host-build validation only. Hertz-generated native program linking is not declared supported yet.
+
+A passing compiler build on macOS does not imply Hertz programs can be linked or executed on macOS.
+
+## Workflows
+
+| Workflow | Trigger | Purpose |
+|---|---|---|
+| `ci.yml` | PRs to main/develop/staging, pushes to those branches, manual | Formatting, Clippy, tests, release builds, installer checks, native smoke tests |
+| `secret-scan.yml` | PR, branch pushes, manual | Full-history Gitleaks scan |
+| `security-audit.yml` | Cargo dependency changes, branch pushes, weekly, manual | RustSec advisory audit of Cargo.lock |
+| `fuzz.yml` | Parser/fuzz changes, weekly, manual | Fuzz the Hertz-owned parser |
+| `miri.yml` | Rust source changes, weekly, manual | Miri tests for pure Rust compiler components |
+| `pr-labeler.yml` | PR opened/updated | Apply existing labels based on changed paths |
+| `pr-title.yml` | PR opened/edited/updated | Validate conventional PR title |
+| `issue-auto-assign.yml` | Bug label applied | Assign bug reports to the repository maintainer |
+| `contributor-welcome.yml` | First-time issue/PR | Provide contributor guidance |
+| `release.yml` | Version tag pushed | Build, verify, checksum and publish release artifacts |
+
+## Local verification
+
+Core checks:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+cargo build --locked --workspace --release
+cargo audit
+sh -n scripts/install-hz.sh
+```
+
+Parser fuzzing (nightly Rust):
+
+```sh
+cargo +nightly install cargo-fuzz --locked
+cargo +nightly fuzz run parse_module -- -max_total_time=120
+```
+
+Miri (nightly Rust):
+
+```sh
+cargo +nightly miri setup
+cargo +nightly miri test -p hertz-parser -p hertz-types -p hertz-diagnostics -p hertz-mir -p hertz-semantic
+```
+
+## Security rules
+
+- Workflow tokens default to read-only; write permissions are scoped to the specific issue/PR job that needs them.
+- Third-party Actions in CI/release/security workflows are pinned to full commit SHAs.
+- Checkout disables persisted credentials when subsequent steps do not need authenticated Git operations.
+- Fork pull requests never receive deployment or release credentials.
+- Release publishing is isolated in a separate job with `contents: write`.
+- Cargo audit reports vulnerable or unmaintained dependencies; findings must be reviewed and fixed or explicitly risk-accepted.
+- Fuzzing and Miri are scheduled and manually triggerable; they are not substitutes for the normal deterministic CI gate.
+
+## Deliberate limitations
+
+- Linux ARM64 is not declared supported until hosted CI and release workflows pass.
+- macOS is compiler-host-build validation only until the Hertz native linker supports Mach-O and the platform SDK contract is implemented.
+- Windows ARM64 and Linux ARM64 musl are not release targets.
+- Performance benchmarks are not merge-blocking until stable baselines and variance thresholds exist.
+- Miri only covers selected pure Rust components; it does not validate Cranelift-generated programs or platform linkers.
+- Fuzzing starts with the parser entry point. Additional semantic, MIR and code-generation fuzz targets require dedicated safe input generators.
