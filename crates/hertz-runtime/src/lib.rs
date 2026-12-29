@@ -2,11 +2,15 @@
 //!
 //! Values are Rust-owned and deliberately do not implement Clone: moving a
 //! non-Copy Hertz value transfers ownership. Borrowed inspection uses & and
-//! mutation uses &mut. This is an internal Rust API, not yet the stable
-//! generated-code ABI; that boundary must be frozen separately.
+//! mutation uses &mut. The `abi` module exposes a narrow opaque-handle C ABI
+//! with explicit ownership transfer; generated-code integration remains gated
+//! until the compiler and linker consistently link this runtime.
 
+pub mod abi;
 pub mod http;
+pub mod json;
 pub mod network;
+pub mod url;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -174,6 +178,10 @@ impl Value {
                 left.push_str(&right);
                 Ok(Self::Str(left))
             }
+            (Self::Bytes(mut left), Self::Bytes(right)) => {
+                left.extend_from_slice(&right);
+                Ok(Self::Bytes(left))
+            }
             (Self::List(mut left), Self::List(mut right)) => {
                 left.append(&mut right);
                 Ok(Self::List(left))
@@ -222,6 +230,97 @@ impl Value {
         let normalized = normalize_index(index, value.len())?;
         Ok(value[normalized])
     }
+
+    /// Return a borrowed tuple element.
+    /// # Errors
+    /// Returns a type error for non-tuples or an index error for invalid indices.
+    pub fn tuple_get(&self, index: i64) -> Result<&Value, RuntimeError> {
+        let Self::Tuple(values) = self else {
+            return Err(RuntimeError::type_error("tuple", self.type_name()));
+        };
+        let normalized = normalize_index(index, values.len())?;
+        Ok(&values[normalized])
+    }
+
+    /// Return a borrowed dictionary value for a string key.
+    /// # Errors
+    /// Returns a type error when this value is not a dictionary.
+    pub fn dict_get(&self, key: &str) -> Result<Option<&Value>, RuntimeError> {
+        Ok(self.as_dict()?.get(key))
+    }
+
+    /// Insert or replace a dictionary value, returning the previous value.
+    /// # Errors
+    /// Returns a type error when this value is not a dictionary.
+    pub fn dict_insert(
+        &mut self,
+        key: String,
+        value: Value,
+    ) -> Result<Option<Value>, RuntimeError> {
+        Ok(self.as_dict_mut()?.insert(key, value))
+    }
+
+    /// Remove a dictionary entry, returning its previous value.
+    /// # Errors
+    /// Returns a type error when this value is not a dictionary.
+    pub fn dict_remove(&mut self, key: &str) -> Result<Option<Value>, RuntimeError> {
+        Ok(self.as_dict_mut()?.remove(key))
+    }
+
+    /// Return a new string using Python-style positive-step slice bounds.
+    /// Bounds are clamped; omitted bounds select the full range.
+    /// # Errors
+    /// Returns a type error for non-strings or overflow for unrepresentable lengths.
+    pub fn string_slice(
+        &self,
+        start: Option<i64>,
+        stop: Option<i64>,
+    ) -> Result<String, RuntimeError> {
+        let Self::Str(value) = self else {
+            return Err(RuntimeError::type_error("str", self.type_name()));
+        };
+        let chars = value.chars().collect::<Vec<_>>();
+        let (start, stop) = normalize_slice(start, stop, chars.len())?;
+        Ok(chars[start..stop].iter().collect())
+    }
+
+    /// Return a new byte vector using Python-style positive-step slice bounds.
+    /// Bounds are clamped; omitted bounds select the full range.
+    /// # Errors
+    /// Returns a type error for non-bytes or overflow for unrepresentable lengths.
+    pub fn bytes_slice(
+        &self,
+        start: Option<i64>,
+        stop: Option<i64>,
+    ) -> Result<Vec<u8>, RuntimeError> {
+        let Self::Bytes(value) = self else {
+            return Err(RuntimeError::type_error("bytes", self.type_name()));
+        };
+        let (start, stop) = normalize_slice(start, stop, value.len())?;
+        Ok(value[start..stop].to_vec())
+    }
+}
+
+fn normalize_slice(
+    start: Option<i64>,
+    stop: Option<i64>,
+    length: usize,
+) -> Result<(usize, usize), RuntimeError> {
+    let length = i64::try_from(length).map_err(|_| RuntimeError::OverflowError)?;
+    let normalize = |bound: Option<i64>, default: i64| {
+        let value = bound.unwrap_or(default);
+        let adjusted = if value < 0 {
+            value.saturating_add(length)
+        } else {
+            value
+        };
+        adjusted.clamp(0, length)
+    };
+    let start = normalize(start, 0);
+    let stop = normalize(stop, length);
+    let start = usize::try_from(start).map_err(|_| RuntimeError::OverflowError)?;
+    let stop = usize::try_from(stop).map_err(|_| RuntimeError::OverflowError)?;
+    Ok((start, stop.max(start)))
 }
 
 fn normalize_index(index: i64, length: usize) -> Result<usize, RuntimeError> {
@@ -354,6 +453,49 @@ mod tests {
         let mut values = Value::List(vec![Value::Int(1)]);
         values.as_list_mut().expect("list").push(Value::Int(2));
         assert_eq!(values.as_list().expect("list").len(), 2);
+    }
+
+    #[test]
+    fn bytes_addition_concatenates_owned_buffers() {
+        assert_eq!(
+            Value::Bytes(vec![0, 1]).add_owned(Value::Bytes(vec![2, 255])),
+            Ok(Value::Bytes(vec![0, 1, 2, 255]))
+        );
+    }
+
+    #[test]
+    fn tuple_and_dictionary_operations_cover_missing_and_replacement() {
+        let tuple = Value::Tuple(vec![Value::Int(7), Value::Int(9)]);
+        assert_eq!(tuple.tuple_get(-1), Ok(&Value::Int(9)));
+        assert_eq!(tuple.tuple_get(2), Err(RuntimeError::IndexError));
+
+        let mut dictionary = Value::Dict(BTreeMap::new());
+        assert_eq!(dictionary.dict_get("missing"), Ok(None));
+        assert_eq!(
+            dictionary.dict_insert("key".into(), Value::Int(1)),
+            Ok(None)
+        );
+        assert_eq!(
+            dictionary.dict_insert("key".into(), Value::Int(2)),
+            Ok(Some(Value::Int(1)))
+        );
+        assert_eq!(dictionary.dict_get("key"), Ok(Some(&Value::Int(2))));
+        assert_eq!(dictionary.dict_remove("key"), Ok(Some(Value::Int(2))));
+        assert_eq!(dictionary.dict_remove("key"), Ok(None));
+    }
+
+    #[test]
+    fn string_and_bytes_slices_clamp_bounds_and_support_negative_indices() {
+        let string = Value::Str("aé日z".into());
+        assert_eq!(string.string_slice(Some(1), Some(3)), Ok("é日".into()));
+        assert_eq!(string.string_slice(Some(-2), None), Ok("日z".into()));
+        assert_eq!(string.string_slice(Some(9), None), Ok(String::new()));
+        assert_eq!(string.string_slice(Some(3), Some(1)), Ok(String::new()));
+
+        let bytes = Value::Bytes(vec![0, 1, 2, 3, 4]);
+        assert_eq!(bytes.bytes_slice(Some(1), Some(4)), Ok(vec![1, 2, 3]));
+        assert_eq!(bytes.bytes_slice(Some(-2), None), Ok(vec![3, 4]));
+        assert_eq!(bytes.bytes_slice(None, Some(99)), Ok(vec![0, 1, 2, 3, 4]));
     }
 
     #[test]

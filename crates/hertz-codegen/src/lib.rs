@@ -7,7 +7,11 @@
 use std::{collections::BTreeMap, path::Path};
 
 use cranelift_codegen::{
-    ir::{AbiParam, InstBuilder, TrapCode, UserFuncName, condcodes::IntCC, types},
+    ir::{
+        AbiParam, InstBuilder, TrapCode, UserFuncName,
+        condcodes::{FloatCC, IntCC},
+        types,
+    },
     settings,
     settings::Configurable,
 };
@@ -51,6 +55,7 @@ impl From<std::io::Error> for CodegenError {
 fn clif_type(ty: &Type) -> Result<cranelift_codegen::ir::Type, CodegenError> {
     match ty {
         Type::Int => Ok(types::I64),
+        Type::Float => Ok(types::F64),
         Type::Bool => Ok(types::I8),
         Type::Any => Err(CodegenError::Unsupported(
             "dynamic Any values are not yet supported by the native ABI".into(),
@@ -363,9 +368,7 @@ fn emit_mir_instruction(
                 LiteralValue::None => builder.ins().iconst(types::I8, 0),
                 LiteralValue::Bool(value) => builder.ins().iconst(types::I8, i64::from(*value)),
                 LiteralValue::Int(value) => builder.ins().iconst(types::I64, *value),
-                LiteralValue::Float(_) => {
-                    return Err(CodegenError::Unsupported("does not yet lower float".into()));
-                }
+                LiteralValue::Float(bits) => builder.ins().f64const(f64::from_bits(*bits)),
                 LiteralValue::Str(_) => {
                     return Err(CodegenError::Unsupported(
                         "string literal code generation is not implemented".into(),
@@ -404,26 +407,40 @@ fn emit_mir_instruction(
         } => {
             let left = lookup_value(values, *left, function_name)?;
             let right = lookup_value(values, *right, function_name)?;
-            if !matches!(
-                op,
-                hertz_semantic::BinaryOperator::Add
-                    | hertz_semantic::BinaryOperator::Subtract
-                    | hertz_semantic::BinaryOperator::Multiply
-            ) {
-                return Err(CodegenError::Unsupported(format!(
-                    "binary operator {op:?} is not lowered to Cranelift yet"
-                )));
-            }
-            if left.1 != Type::Int || right.1 != Type::Int || *ty != Type::Int {
-                return Err(CodegenError::Unsupported(format!(
-                    "Cranelift binary operation {op:?} currently requires int operands"
-                )));
-            }
-            let value = match op {
-                hertz_semantic::BinaryOperator::Add => builder.ins().iadd(left.0, right.0),
-                hertz_semantic::BinaryOperator::Subtract => builder.ins().isub(left.0, right.0),
-                hertz_semantic::BinaryOperator::Multiply => builder.ins().imul(left.0, right.0),
-                _ => unreachable!("operator was validated above"),
+            let value = match (&left.1, &right.1, ty, op) {
+                (Type::Int, Type::Int, Type::Int, hertz_semantic::BinaryOperator::Add) => {
+                    builder.ins().iadd(left.0, right.0)
+                }
+                (Type::Int, Type::Int, Type::Int, hertz_semantic::BinaryOperator::Subtract) => {
+                    builder.ins().isub(left.0, right.0)
+                }
+                (Type::Int, Type::Int, Type::Int, hertz_semantic::BinaryOperator::Multiply) => {
+                    builder.ins().imul(left.0, right.0)
+                }
+                (Type::Float, Type::Float, Type::Float, hertz_semantic::BinaryOperator::Add) => {
+                    builder.ins().fadd(left.0, right.0)
+                }
+                (
+                    Type::Float,
+                    Type::Float,
+                    Type::Float,
+                    hertz_semantic::BinaryOperator::Subtract,
+                ) => builder.ins().fsub(left.0, right.0),
+                (
+                    Type::Float,
+                    Type::Float,
+                    Type::Float,
+                    hertz_semantic::BinaryOperator::Multiply,
+                ) => builder.ins().fmul(left.0, right.0),
+                (Type::Float, Type::Float, Type::Float, hertz_semantic::BinaryOperator::Divide) => {
+                    builder.ins().fdiv(left.0, right.0)
+                }
+                _ => {
+                    return Err(CodegenError::Unsupported(format!(
+                        "Cranelift binary operation {op:?} does not support operand/result types {} and {} -> {ty}",
+                        left.1, right.1
+                    )));
+                }
             };
             define_value(values, *result, value, ty.clone(), function_name)
         }
@@ -438,6 +455,9 @@ fn emit_mir_instruction(
                 hertz_semantic::UnaryOperator::Positive => operand.0,
                 hertz_semantic::UnaryOperator::Negative if operand.1 == Type::Int => {
                     builder.ins().ineg(operand.0)
+                }
+                hertz_semantic::UnaryOperator::Negative if operand.1 == Type::Float => {
+                    builder.ins().fneg(operand.0)
                 }
                 hertz_semantic::UnaryOperator::Not if operand.1 == Type::Bool => {
                     let condition = builder.ins().icmp_imm_s(IntCC::Equal, operand.0, 0);
@@ -462,21 +482,33 @@ fn emit_mir_instruction(
         } => {
             let left = lookup_value(values, *left, function_name)?;
             let right = lookup_value(values, *right, function_name)?;
-            if left.1 != right.1 || !matches!(left.1, Type::Int | Type::Bool) {
+            if left.1 != right.1 || !matches!(left.1, Type::Int | Type::Bool | Type::Float) {
                 return Err(CodegenError::Unsupported(format!(
                     "comparison code generation does not support {} and {}",
                     left.1, right.1
                 )));
             }
-            let condition_code = match op {
-                hertz_semantic::Comparison::Equal => IntCC::Equal,
-                hertz_semantic::Comparison::NotEqual => IntCC::NotEqual,
-                hertz_semantic::Comparison::Less => IntCC::SignedLessThan,
-                hertz_semantic::Comparison::LessEqual => IntCC::SignedLessThanOrEqual,
-                hertz_semantic::Comparison::Greater => IntCC::SignedGreaterThan,
-                hertz_semantic::Comparison::GreaterEqual => IntCC::SignedGreaterThanOrEqual,
+            let condition = if left.1 == Type::Float {
+                let condition_code = match op {
+                    hertz_semantic::Comparison::Equal => FloatCC::Equal,
+                    hertz_semantic::Comparison::NotEqual => FloatCC::NotEqual,
+                    hertz_semantic::Comparison::Less => FloatCC::LessThan,
+                    hertz_semantic::Comparison::LessEqual => FloatCC::LessThanOrEqual,
+                    hertz_semantic::Comparison::Greater => FloatCC::GreaterThan,
+                    hertz_semantic::Comparison::GreaterEqual => FloatCC::GreaterThanOrEqual,
+                };
+                builder.ins().fcmp(condition_code, left.0, right.0)
+            } else {
+                let condition_code = match op {
+                    hertz_semantic::Comparison::Equal => IntCC::Equal,
+                    hertz_semantic::Comparison::NotEqual => IntCC::NotEqual,
+                    hertz_semantic::Comparison::Less => IntCC::SignedLessThan,
+                    hertz_semantic::Comparison::LessEqual => IntCC::SignedLessThanOrEqual,
+                    hertz_semantic::Comparison::Greater => IntCC::SignedGreaterThan,
+                    hertz_semantic::Comparison::GreaterEqual => IntCC::SignedGreaterThanOrEqual,
+                };
+                builder.ins().icmp(condition_code, left.0, right.0)
             };
-            let condition = builder.ins().icmp(condition_code, left.0, right.0);
             let yes = builder.ins().iconst(types::I8, 1);
             let no = builder.ins().iconst(types::I8, 0);
             let value = builder.ins().select(condition, yes, no);
@@ -830,17 +862,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_float_literal_native_codegen_until_float_backend_is_implemented() {
-        let source = "def main() -> int:\n    value: float = 1.25\n    return 0\n";
+    fn compiles_float_literals_arithmetic_and_comparisons_to_native_object() {
+        let source = "def compute(left: float, right: float) -> float:\n    total: float = left + right\n    scaled: float = total * 2.0\n    return -scaled / 2.0\n\ndef main() -> int:\n    value: float = compute(1.25, 2.75)\n    if value == -4.0:\n        return 0\n    return 1\n";
         let directory = tempfile::tempdir().expect("tempdir");
         let output = directory.path().join("float.o");
-        let error = compile_source_to_object(source, &output)
-            .expect_err("MIR float values must not be miscompiled by the int/bool backend");
+        compile_source_to_object(source, &output).expect("float source should compile natively");
+        let bytes = std::fs::read(output).expect("object bytes");
+        let object = object::File::parse(bytes.as_slice()).expect("valid native object");
         assert!(
-            error.to_string().contains("does not yet lower float"),
-            "actual error: {error}"
+            object
+                .symbols()
+                .any(|symbol| symbol.name() == Ok("compute"))
         );
-        assert!(!output.exists());
+        assert!(object.symbols().any(|symbol| symbol.name() == Ok("main")));
     }
 
     #[test]
@@ -870,7 +904,7 @@ mod tests {
         let output = directory.path().join("unsupported.o");
         let error = emit_object(&module, &output).expect_err("floor division must not miscompile");
         assert!(
-            error.to_string().contains("not lowered"),
+            error.to_string().contains("FloorDivide"),
             "actual codegen error: {error}"
         );
         assert!(!output.exists());

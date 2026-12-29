@@ -12,7 +12,7 @@ The public parser uses the Hertz-owned lexer, AST and parser. Semantic source lo
 
 The current semantic frontend requires explicit function parameter and return annotations. It infers supported local scalar expressions, fixes the inferred local type and rejects incompatible reassignment. Any is an explicit dynamic escape hatch, never inferred; it propagates through the supported semantic expression subset while ownership checks still apply. object is a safe top type, not Any. The native backend rejects Any and object until their runtime representations and ABI are implemented.
 
-The compiler lowers the supported typed semantic IR into verified MIR. Cranelift emits native object code for the documented int/bool subset, local slots, direct calls, supported arithmetic/comparisons, branches, loops and returns. Float values are represented in MIR but are not emitted natively.
+The compiler lowers the supported typed semantic IR into verified MIR. Cranelift emits native object code for int/bool and IEEE-754 binary64 float values, local slots, direct calls, supported arithmetic/comparisons, branches, loops and returns. Float parameters and returns use the platform Cranelift F64 ABI.
 
 Linux x86_64 glibc linking uses GNU ld with glibc startup objects. The CLI also has a static musl build for musl-based distributions, but generated native linking on a musl host is not yet supported. Windows x86_64 linking uses MSVC link.exe and the Windows SDK. Local Linux release verification and cross-target checks for musl, Windows MSVC and Windows GNU pass; hosted Linux/musl/Windows release CI remains a release gate.
 

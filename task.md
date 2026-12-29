@@ -392,3 +392,222 @@ These are sequencing priorities, not a replacement for the full checklist:
 - Windows hosted tests, PowerShell installer execution and Windows native link/run tests remain required before release publication.
 
 - Repository metadata checks (changelog/version/date validation, compatibility matrix targets and mandatory standard-library inventory) now run as Rust integration tests. Removed Python-based CI validators and Python setup from CI/release workflows.
+
+
+## Contributor experience programme — December 2026 review
+
+Scope: prepare the compiler repository for external contributors without weakening Hertz language, compiler, ABI, ownership, security or testing requirements. This programme is tracked separately from compiler feature delivery.
+
+### P0 — First contribution path
+- [ ] C-001 Rewrite CONTRIBUTING.md as a progressive guide; retain links to the full language specification and engineering policies.
+- [ ] C-002 Add docs/CONTRIBUTOR_GUIDE.md with project overview, contributor tracks, environment setup, architecture map, validation commands and PR workflow.
+- [ ] C-003 Add a first-contribution quickstart covering fork, clone, branch, focused change, tests and PR.
+- [ ] C-004 Add .devcontainer/devcontainer.json for GitHub Codespaces and VS Code Dev Containers using the pinned Rust toolchain and required native build prerequisites.
+- [ ] C-005 Add reproducible setup/validation scripts and verify they match CI commands.
+- [ ] C-006 Add .github/ISSUE_TEMPLATE/config.yml with documentation, discussion and private security links.
+- [ ] C-007 Add structured bug report issue form.
+- [ ] C-008 Add feature/RFC proposal issue form that explains when an RFC is required.
+- [ ] C-009 Add documentation issue form for incorrect, missing or unclear material.
+- [ ] C-010 Add community/discussion links to README and contributor guide.
+
+### P0 — Issue discovery and contribution workflow
+- [ ] C-011 Define and document labels for type, difficulty, skill and workflow state.
+- [ ] C-012 Create a curated beginner issue backlog with reproducible tasks and acceptance criteria.
+- [ ] C-013 Create help-wanted tasks for intermediate and advanced contributors.
+- [ ] C-014 Add standalone documentation and example contribution tasks.
+- [ ] C-015 Define difficulty labels: beginner, intermediate and advanced; use good first issue only for verified approachable tasks.
+- [ ] C-016 Define skill labels: Rust, compiler, parser, semantic analysis, MIR, runtime, CLI, testing, docs, CI.
+- [ ] C-017 Verify issue config and contact links on GitHub.
+- [ ] C-018 Review and refine first-time contributor workflow; verify fork PR behavior, permissions and non-spammy messaging.
+- [ ] C-019 Improve PR review checklist with reproducibility, tests, compatibility and documentation expectations.
+- [ ] C-020 Create organization Project V2 board and views; requires GitHub Projects administration/UI because current connector does not expose Projects mutations.
+
+### P1 — Mentoring and contributor retention
+- [ ] C-031 Define recognition criteria based on meaningful merged contributions, reviews, testing, documentation and community support.
+- [ ] C-032 Publish first-merged-PR recognition process.
+- [ ] C-033 Define monthly contributor spotlight process with opt-in and factual attribution.
+- [ ] C-034 Publish technical contribution highlights based on actual changes.
+- [ ] C-035 Add contributor profile and source attribution policy.
+- [ ] C-036 Define maintainer progression, expectations and review process.
+- [ ] C-037 Define technical area ownership and backup reviewers.
+- [ ] C-038 Track first-time contributors, repeat contributors, merged external PRs and review latency.
+
+### Guardrails
+- [ ] Do not invent issues, contributors, profiles, project membership or completed contributions.
+- [ ] Do not use issue volume or commit count as a proxy for quality.
+- [ ] Keep RFC gates for syntax, semantics, type system, runtime ABI, package format and standard-library API changes.
+- [ ] Do not label incomplete or ambiguous tasks as good first issue.
+- [ ] Verify all setup instructions on a clean development environment before marking complete.
+- [ ] Do not merge feature branches into protected branches without reviewing ancestry, conflicts, CI and compatibility.
+
+
+---
+
+## Hertz v0.0.6 — Runtime, language and native object model
+
+**Goal:** expand Hertz beyond the current scalar compiler subset with a versioned native runtime ABI, strings/bytes, collections, multi-module programs, typed classes/objects and foundational Hertz-native networking, HTTP and JSON APIs.
+
+**Constraints:** Hertz source remains statically typed Python-style syntax. No custom syntax, CPython/Python runtime dependency, generated C fallback or Rust implementation hidden behind a Hertz-facing API. Rust remains valid for compiler/runtime internals. Crest application/framework code must be native Hertz source once the required features are executable.
+
+**Verified starting gaps:** native code generation is primarily int/bool; str code generation is unsupported; semantic lowering rejects imports and classes; internal Rust TCP/HTTP primitives are not yet exposed through a stable Hertz source ABI. Every task below starts pending.
+
+### Phase 1 — Runtime ABI and ownership (HZ06-001–010)
+- [ ] HZ06-001 Specify a versioned native runtime ABI, calling convention, symbol rules and platform contract.
+- [ ] HZ06-002 Define runtime value representations for scalars, strings, bytes, collections, functions and objects.
+- [ ] HZ06-003 Specify owned, borrowed and transferred values, lifetimes and aliasing rules.
+- [ ] HZ06-004 Implement aligned runtime allocation/deallocation with explicit failure behavior.
+- [ ] HZ06-005 Implement owned UTF-8 string storage with length and capacity.
+- [ ] HZ06-006 Implement owned byte-buffer storage with length and capacity.
+- [ ] HZ06-007 Define ownership transfer and cleanup for arguments, return values and temporaries.
+- [ ] HZ06-008 Define runtime error/status representation and propagation across generated-code boundaries.
+- [ ] HZ06-009 Add ABI layout, ownership, allocation-failure and cross-platform contract tests.
+- [ ] HZ06-010 Document ABI versioning, initialization, shutdown and generated-program linkage.
+
+### Phase 2 — Native strings and bytes (HZ06-011–020)
+- [ ] HZ06-011 Add Cranelift lowering for Hertz str values through the runtime ABI.
+- [ ] HZ06-012 Support typed string parameters and return values in native calls.
+- [ ] HZ06-013 Implement string literals, constants and UTF-8 lifetime behavior.
+- [ ] HZ06-014 Implement string concatenation and equality with correct ownership.
+- [ ] HZ06-015 Implement string length, indexing and slicing with specified Unicode semantics.
+- [ ] HZ06-016 Implement string iteration and bounds/error behavior.
+- [ ] HZ06-017 Implement bytes literals, parameters, returns, equality and concatenation.
+- [ ] HZ06-018 Implement bytes length, indexing, slicing and iteration.
+- [ ] HZ06-019 Add Unicode, boundary, ownership and native execution regression tests.
+- [ ] HZ06-020 Update language specification, compatibility matrix and runnable examples.
+
+### Phase 3 — Collections and generic types (HZ06-021–030)
+- [ ] HZ06-021 Specify collection typing, mutation, equality, hashing and ownership semantics.
+- [ ] HZ06-022 Implement native list representation, allocation and destruction.
+- [ ] HZ06-023 Implement list indexing, assignment, append and length with bounds checks.
+- [ ] HZ06-024 Implement list iteration and mutation-during-iteration policy.
+- [ ] HZ06-025 Implement native dictionary representation, hashing and key equality.
+- [ ] HZ06-026 Implement dictionary lookup, insertion, update, removal and membership.
+- [ ] HZ06-027 Implement tuple typing, representation and access semantics.
+- [ ] HZ06-028 Implement set representation and required hashing/equality behavior.
+- [ ] HZ06-029 Implement minimum generic type checking/inference required by supported collections.
+- [ ] HZ06-030 Add collection ownership, aliasing, mutation, hashing and native execution tests.
+
+### Phase 4 — Functions and callable values (HZ06-031–040)
+- [ ] HZ06-031 Specify function values, callable types and invocation semantics.
+- [ ] HZ06-032 Implement function references and indirect native calls.
+- [ ] HZ06-033 Type-check callable signatures and indirect-call arguments/returns.
+- [ ] HZ06-034 Specify closure capture and environment ownership rules.
+- [ ] HZ06-035 Implement closure environments and captured-variable access.
+- [ ] HZ06-036 Implement positional default arguments with deterministic evaluation.
+- [ ] HZ06-037 Implement keyword arguments and argument binding for the supported syntax profile.
+- [ ] HZ06-038 Specify and implement supported decorator semantics, if included in the profile.
+- [ ] HZ06-039 Add diagnostics for invalid calls and missing, extra or incompatible arguments.
+- [ ] HZ06-040 Add direct/indirect call, closure, default and keyword-binding tests.
+
+### Phase 5 — Modules and imports (HZ06-041–050)
+- [ ] HZ06-041 Define module identity, package layout and module initialization semantics.
+- [ ] HZ06-042 Add semantic support for the selected Python-style import syntax.
+- [ ] HZ06-043 Add semantic support for selected from-import syntax.
+- [ ] HZ06-044 Implement deterministic source-module resolution and unresolved-module diagnostics.
+- [ ] HZ06-045 Build dependency graph, cycle detection and initialization ordering.
+- [ ] HZ06-046 Implement cross-module symbol lookup and visibility rules.
+- [ ] HZ06-047 Link native objects across modules with stable symbols and duplicate detection.
+- [ ] HZ06-048 Define circular-import behavior and reject unsupported cycles deterministically.
+- [ ] HZ06-049 Load standard-library modules through the same documented module interface.
+- [ ] HZ06-050 Add multi-file compile/run, import failure, cycle and reproducible-build tests.
+
+### Phase 6 — Class and object type system (HZ06-051–060)
+- [ ] HZ06-051 Specify supported class grammar and add class declarations to semantic IR.
+- [ ] HZ06-052 Add nominal class types and class symbol tables.
+- [ ] HZ06-053 Implement typed class fields and field validation.
+- [ ] HZ06-054 Implement instance types and object-valued variable checking.
+- [ ] HZ06-055 Implement self parameter semantics and instance-method validation.
+- [ ] HZ06-056 Implement method declarations and signature checking.
+- [ ] HZ06-057 Implement method lookup and missing/ambiguous member diagnostics.
+- [ ] HZ06-058 Implement __init__ validation and constructor semantics.
+- [ ] HZ06-059 Validate field initialization, definite assignment and field types.
+- [ ] HZ06-060 Add semantic tests for classes, fields, methods, constructors and self.
+
+### Phase 7 — Native object runtime and code generation (HZ06-061–070)
+- [ ] HZ06-061 Specify object layout, field offsets, alignment and runtime type metadata.
+- [ ] HZ06-062 Implement object allocation and initialization through the runtime ABI.
+- [ ] HZ06-063 Implement generated field reads with type/layout validation.
+- [ ] HZ06-064 Implement generated field writes with ownership and mutation checks.
+- [ ] HZ06-065 Implement constructor invocation and __init__ execution.
+- [ ] HZ06-066 Implement generated instance-method calls using the defined ABI.
+- [ ] HZ06-067 Implement object ownership transfer, move behavior and aliasing restrictions.
+- [ ] HZ06-068 Implement deterministic object destruction and field cleanup.
+- [ ] HZ06-069 Test allocation failure, partial initialization and cleanup.
+- [ ] HZ06-070 Prove classes, fields, constructors and methods compile, link and execute natively.
+
+### Phase 8 — Core object-oriented semantics (HZ06-071–080)
+- [ ] HZ06-071 Specify and implement single inheritance and initialization order.
+- [ ] HZ06-072 Implement inherited field lookup and layout compatibility.
+- [ ] HZ06-073 Implement inherited method lookup and dispatch.
+- [ ] HZ06-074 Implement override validation and signature compatibility.
+- [ ] HZ06-075 Specify and implement static methods.
+- [ ] HZ06-076 Specify and implement class methods if included in the v0.0.6 profile.
+- [ ] HZ06-077 Specify class-level fields and initialization/lifetime semantics.
+- [ ] HZ06-078 Define access-control semantics; do not claim privacy where only naming conventions exist.
+- [ ] HZ06-079 Define object identity and equality, including default behavior.
+- [ ] HZ06-080 Test inheritance, override, dispatch, identity, equality and access control.
+
+### Phase 9 — Foundational standard-library runtime APIs (HZ06-081–090)
+- [ ] HZ06-081 Expose bounded TCP listener/stream primitives through a stable Hertz-native API.
+- [ ] HZ06-082 Expose HTTP parsing and response serialization through Hertz-native APIs with existing safety limits.
+- [ ] HZ06-083 Implement JSON parsing into supported Hertz values with structured errors.
+- [ ] HZ06-084 Implement deterministic JSON serialization from supported Hertz values.
+- [ ] HZ06-085 Implement URL parsing, path handling and query parsing/encoding.
+- [ ] HZ06-086 Implement file read/write and stream primitives with explicit ownership/errors.
+- [ ] HZ06-087 Implement environment-variable and process-argument access.
+- [ ] HZ06-088 Implement timeout and duration primitives for networking and I/O.
+- [ ] HZ06-089 Ensure APIs use Hertz-owned types and require no Python, CPython or Pydantic.
+- [ ] HZ06-090 Add native integration tests for TCP, HTTP, JSON, URL, files, environment and timeouts.
+
+### Phase 10 — v0.0.6 quality and release engineering (HZ06-091–100)
+- [ ] HZ06-091 Update workspace, package and CLI version metadata to 0.0.6 consistently.
+- [ ] HZ06-092 Update normative language/runtime/ABI specifications and compatibility matrix.
+- [ ] HZ06-093 Add end-to-end fixtures for strings, bytes, collections, imports, classes and objects.
+- [ ] HZ06-094 Add ownership, memory-safety, allocation-failure and resource-exhaustion suites.
+- [ ] HZ06-095 Pass formatting, Clippy with warnings denied, all workspace tests and release builds.
+- [ ] HZ06-096 Verify Linux x86_64 native compile/link/run and installer upgrade paths.
+- [ ] HZ06-097 Verify Windows x86_64 native compile/link/run and PowerShell installer paths on Windows CI.
+- [ ] HZ06-098 Generate release archives, SHA-256 checksums, changelog and reproducible evidence.
+- [ ] HZ06-099 Publish and verify v0.0.6 tag/release only after all release gates pass.
+- [ ] HZ06-100 Install published artifacts, run acceptance suite, verify checksums and record remaining gaps.
+
+### v0.0.6 dependency order and release policy
+
+1. Runtime ABI and ownership (HZ06-001–010).
+2. Strings and bytes (HZ06-011–020).
+3. Collections (HZ06-021–030).
+4. Callable values and modules (HZ06-031–050).
+5. Class typing (HZ06-051–060).
+6. Native object runtime/codegen (HZ06-061–070).
+7. Object-oriented semantics (HZ06-071–080).
+8. Hertz-native standard-library APIs (HZ06-081–090).
+9. Cross-platform verification and release (HZ06-091–100).
+
+**Mandatory acceptance program:** a typed Hertz program defining a class with typed fields, an __init__ method, an instance method, string fields and a main() -> int entrypoint must pass parsing, semantic checking, lowering, native compilation, linking and execution. Parsing or hz check alone is not acceptance evidence. Add equivalent executable fixtures for imports, collections, JSON and HTTP APIs.
+
+**Out of scope:** complete Python compatibility; CPython fallback; multiple inheritance and metaclasses; unrestricted reflection; a full async scheduler; HTTP/2, WebSockets and TLS unless separately approved; complete FastAPI parity; and Crest v0.0.1 release. These require separate design and release gates.
+
+**Status rule:** all HZ06 tasks begin pending. Change a checkbox only after implementation exists and acceptance evidence is recorded. Preserve all prior task history and the contributor programme.
+
+
+### v0.0.6 test-plan reference
+
+- [x] Add `docs/v0.0.6-test-plan.md` with explicit acceptance conditions for all 100 HZ06 tasks, including unit, negative, boundary, ownership, security, integration, native end-to-end and cross-platform requirements. The test plan is a specification; individual tests remain pending until executable fixtures are implemented and pass.
+
+
+### v0.0.6 implementation progress — 2026-12-29
+
+- [x] Add Rust-internal bytes concatenation, tuple access, dictionary get/insert/replace/remove, Unicode string slicing and byte slicing.
+- [x] Add bounded Rust-internal JSON parsing/serialization with malformed-input, input/output-limit, unsupported-value and round-trip tests.
+- [x] Add Rust-internal absolute URL/origin-form parsing, repeated query-key handling, percent-decoding and invalid-encoding tests.
+- [x] Strengthen HTTP parser rejection of control characters, duplicate headers, invalid lengths, malformed request lines, oversized headers and trailing bytes.
+- [x] Add HTTP + JSON runtime integration tests, including oversized-body rejection.
+- [ ] Expose these runtime APIs through the stable generated-code ABI and Hertz source modules; Rust-internal tests do not satisfy this requirement.
+- [ ] Complete compiler features, all remaining HZ06 acceptance conditions, platform validation and release gates before publishing v0.0.6.
+
+
+### Additional v0.0.6 compiler progress — 2026-12-29
+
+- [x] Implement native IEEE-754 binary64 float ABI in Cranelift: F64 signatures/locals, float literals, arithmetic, unary negation and comparisons.
+- [x] Add Linux native compile-link-run coverage for float parameter/return ABI, arithmetic and comparisons.
+- [x] Update compatibility matrix and compiler architecture documentation to reflect verified float support.

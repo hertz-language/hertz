@@ -27,7 +27,7 @@
 - `while` loops with header, body, exit blocks and back-edges.
 - Short-circuit `and` / `or` expressions using branch blocks and typed temporary local slots.
 
-Unsupported constructs return structured `HRT31xx` diagnostics. They are never silently omitted. MIR representation does not imply backend support: the current Cranelift backend intentionally rejects float and string native emission.
+Unsupported constructs return structured `HRT31xx` diagnostics. They are never silently omitted. MIR representation does not imply backend support: float is now supported by the Cranelift F64 ABI, while string and other runtime-backed values remain unavailable to native emission.
 
 ## MIR value and control-flow contract
 
@@ -52,7 +52,7 @@ Both public source-to-object entrypoints lower and verify MIR. The private MIR-t
 
 ## Native backend boundary
 
-The current Cranelift backend emits the documented `int` / `bool` executable subset. Float values have a concrete IEEE-754 binary64 payload in MIR but are rejected by native code generation until floating-point operations and calling conventions are implemented. Strings and other runtime-backed values are also not natively emitted.
+The Cranelift backend emits `int`, `bool` and IEEE-754 binary64 `float` values. Float literals use F64 constants; parameters, returns and locals use F64; arithmetic supports add, subtract, multiply and true division; unary negation and scalar comparisons are emitted. Float comparison uses IEEE ordered relational behavior and unordered `!=` behavior for NaN. Strings and other runtime-backed values are not natively emitted.
 
 ## Verification
 

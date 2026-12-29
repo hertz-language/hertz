@@ -91,6 +91,14 @@ pub fn parse_request(
         }
         let key = name.to_ascii_lowercase();
         let value = value.trim().to_owned();
+        if value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() && byte != b'\t')
+        {
+            return Err(HttpError::Invalid(
+                "invalid control character in HTTP header value",
+            ));
+        }
         if headers.insert(key, value).is_some() {
             return Err(HttpError::Unsupported(
                 "duplicate HTTP headers are not supported in this parser",
@@ -182,6 +190,50 @@ mod tests {
             Err(HttpError::Unsupported(_))
         ));
     }
+    #[test]
+    fn rejects_duplicate_headers_invalid_lengths_and_trailing_bytes() {
+        assert!(matches!(
+            parse_request(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 1024, 8),
+            Err(HttpError::Unsupported(_))
+        ));
+        assert!(matches!(
+            parse_request(b"POST / HTTP/1.1\r\nContent-Length: nope\r\n\r\n", 1024, 8),
+            Err(HttpError::Invalid(_))
+        ));
+        assert!(matches!(
+            parse_request(b"GET / HTTP/1.1\r\n\r\nextra", 1024, 8),
+            Err(HttpError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_header_limit_and_control_characters() {
+        assert_eq!(
+            parse_request(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", 8, 8),
+            Err(HttpError::TooLarge)
+        );
+        assert!(matches!(
+            parse_request(b"GET / HTTP/1.1\r\nX-Test: ok\x01bad\r\n\r\n", 1024, 8),
+            Err(HttpError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_malformed_request_line_and_unsupported_version() {
+        assert!(matches!(
+            parse_request(b"GET / HTTP/2.0\r\n\r\n", 1024, 8),
+            Err(HttpError::Unsupported(_))
+        ));
+        assert!(matches!(
+            parse_request(b"GET / HTTP/1.1 extra\r\n\r\n", 1024, 8),
+            Err(HttpError::Invalid(_))
+        ));
+        assert!(matches!(
+            parse_request(b"BAD@ / HTTP/1.1\r\n\r\n", 1024, 8),
+            Err(HttpError::Invalid(_))
+        ));
+    }
+
     #[test]
     fn response_has_exact_content_length() {
         let response = serialize_response(200, "OK", "text/plain", b"hello").expect("serialize");

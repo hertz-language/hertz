@@ -360,6 +360,9 @@ dependencies = [
 [[package]]
 name = "hertz-runtime"
 version = "0.0.5"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "hertz-semantic"

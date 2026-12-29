@@ -67,6 +67,34 @@ fn compiles_and_runs_rust_native_program_without_python_or_c_compiler() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+#[test]
+fn compiles_and_runs_native_float_program() {
+    let source = "def compute(left: float, right: float) -> float:\n    total: float = left + right\n    scaled: float = total * 2.0\n    return -scaled / 2.0\n\ndef main() -> int:\n    value: float = compute(1.25, 2.75)\n    if value == -4.0:\n        return 42\n    return 1\n";
+    let dir = temp_dir();
+    let path = dir.join("float.hz");
+    fs::write(&path, source).unwrap();
+    let mut command = Command::new(hz());
+    command
+        .arg("run")
+        .arg(&path)
+        .env_remove("HERTZ_PYTHON")
+        .env_remove("CC");
+    #[cfg(target_os = "linux")]
+    command.env("PATH", "").env("HERTZ_LD", "/usr/bin/ld");
+    let output = command.output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(42),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn doctor_reports_missing_native_linker_with_nonzero_exit() {

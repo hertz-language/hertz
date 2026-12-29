@@ -147,8 +147,8 @@
       "parsed": true,
       "type_checked": true,
       "lowered": true,
-      "notes": "IEEE-754 binary64 literal bit patterns are preserved in MIR; Cranelift native float emission is not implemented.",
-      "native_execution": false,
+      "notes": "IEEE-754 binary64 values use the native F64 ABI; literals, local slots, direct-call parameters/returns, add/subtract/multiply/divide, unary negation and ordered comparisons are implemented. NaN follows IEEE unordered comparison behavior. Integer true/floor division remains unsupported in native codegen.",
+      "native_execution": true,
       "runtime_services": false,
       "standard_library_supported": false
     },

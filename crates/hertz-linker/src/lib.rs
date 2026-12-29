@@ -387,6 +387,21 @@ mod tests {
         assert_eq!(output.status.code(), Some(42));
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn links_and_runs_native_float_arithmetic_and_comparisons() {
+        let source = "def compute(left: float, right: float) -> float:\n    total: float = left + right\n    scaled: float = total * 2.0\n    return -scaled / 2.0\n\ndef main() -> int:\n    value: float = compute(1.25, 2.75)\n    if value == -4.0:\n        return 42\n    return 1\n";
+        let directory = tempfile::tempdir().expect("tempdir");
+        let object = directory.path().join("float.o");
+        let executable = directory.path().join("float");
+        hertz_codegen::compile_source_to_object(source, &object).expect("Cranelift float object");
+        link_object(&object, &executable).expect("native float link");
+        let output = Command::new(&executable)
+            .output()
+            .expect("run native float binary");
+        assert_eq!(output.status.code(), Some(42));
+    }
+
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     #[test]
     fn links_and_runs_native_hertz_object_on_windows() {

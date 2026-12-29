@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "release": "0.0.6-planned",
-  "status": "runtime-networking-primitives-implemented-in-rust; Hertz-source-integration-blocked",
-  "note": "TCP loopback primitives and a bounded HTTP/1.1 request/response subset now exist as internal Rust APIs with tests. They are not exposed through a generated-code ABI and cannot be imported from Hertz source. This is not a release candidate.",
+  "status": "partial-runtime-primitives-implemented-in-rust; generated-code-abi-and-hertz-source-integration-incomplete",
+  "note": "Additional Rust-internal runtime operations now cover bytes concatenation, tuple access, dictionary mutation, Unicode string slicing, byte slicing, bounded JSON parse/serialize, URL component/query parsing, and stricter HTTP header validation. These APIs are not yet callable from generated Hertz programs. This is not a release candidate.",
   "baseline": "0.0.5",
   "target_runtime_features": [
     {
@@ -13,17 +13,17 @@
     {
       "feature": "owned UTF-8 strings",
       "required": true,
-      "status": "internal-value-only"
+      "status": "internal-value-and-slicing-only"
     },
     {
       "feature": "owned byte buffers",
       "required": true,
-      "status": "internal-value-only"
+      "status": "internal-value-concatenation-and-slicing-only"
     },
     {
       "feature": "list and map runtime operations",
       "required": true,
-      "status": "internal-value-only"
+      "status": "internal-value-list-and-dictionary-operations-only"
     },
     {
       "feature": "explicit result and I/O error values",
@@ -38,12 +38,12 @@
     {
       "feature": "JSON encoding and decoding",
       "required": true,
-      "status": "not-implemented"
+      "status": "rust-internal-bounded-json-parser-and-serializer; no-hertz-abi"
     },
     {
       "feature": "URL and query parsing",
       "required": true,
-      "status": "not-implemented"
+      "status": "rust-internal-url-component-and-query-parser; no-hertz-abi"
     },
     {
       "feature": "TCP listener and stream API",
@@ -53,7 +53,7 @@
     {
       "feature": "HTTP/1.1 parser and serializer",
       "required": true,
-      "status": "rust-internal-bounded-subset; no-hertz-abi"
+      "status": "rust-internal-bounded-subset-with-negative-tests; no-hertz-abi"
     },
     {
       "feature": "Linux x86_64 networking backend",
@@ -66,5 +66,5 @@
       "status": "not-implemented"
     }
   ],
-  "release_gate": "A Hertz .hz program must import the standard-library APIs, bind loopback, accept and answer a real HTTP request on each claimed target."
+  "release_gate": "A Hertz .hz program must import the standard-library APIs, bind loopback, accept and answer a real HTTP request, and perform JSON encode/decode on each claimed target. Internal Rust unit tests alone do not satisfy this gate."
 }
