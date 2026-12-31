@@ -131,12 +131,23 @@ fn rejects_wrong_argument_type_before_native_codegen() {
 }
 
 #[test]
-fn parser_accepts_profile_syntax_but_reports_unsupported_class_semantics() {
-    let source = "class Box:\n    pass\n\ndef main() -> int:\n    return 0\n";
+fn check_accepts_class_declarations_but_rejects_instance_construction() {
+    let source = "class Box:\n    balance: int\n\ndef main() -> int:\n    return 0\n";
     let (output, dir) = run_source(source, "check");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!stderr.contains("syntax error"), "{stderr}");
-    assert!(!output.status.success());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(dir).unwrap();
+
+    let source =
+        "class Box:\n    balance: int\n\ndef main() -> int:\n    item: Box = Box()\n    return 0\n";
+    let (output, dir) = run_source(source, "check");
+    assert!(
+        !output.status.success(),
+        "instance construction remains unsupported"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 

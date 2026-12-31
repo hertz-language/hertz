@@ -1,4 +1,4 @@
-# Hertz v0.0.5 development compatibility matrix
+# Hertz v0.0.6 development compatibility matrix
 
 This document is the human-readable view of [`compatibility-matrix.json`](compatibility-matrix.json), which is the machine-readable source of truth. It separates grammar parsing, static checking, native lowering, runtime execution, standard-library availability, and Python package interoperability.
 

@@ -10,6 +10,8 @@ use hertz_parser::ast::{
 use hertz_types::Type;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod classes;
+pub mod module_graph;
 mod ownership;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -54,6 +56,13 @@ pub enum Statement {
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Expression {
+    /// Create a shared or mutable reference to a named owner binding.
+    Borrow {
+        name: String,
+        mutable: bool,
+    },
+    /// Access the referent through a live shared or mutable reference.
+    Dereference(Box<Self>),
     None,
     Bool(bool),
     Int(i64),
@@ -230,7 +239,31 @@ pub fn check_module(module: &Module) -> Result<CheckedModule, Vec<Diagnostic>> {
 /// # Errors
 /// Returns parser, lowering or type-checking diagnostics.
 pub fn check_source(source: &str) -> Result<CheckedModule, Vec<Diagnostic>> {
-    let module = lower_source(source)?;
+    hertz_parser::parse_module_ast_with_diagnostics(source).map_err(|items| {
+        items
+            .into_iter()
+            .map(|item| Diagnostic {
+                function: "<module>".into(),
+                message: format!("syntax error: {}", item.message),
+                code: item.code,
+                span: Some(SourceSpan::new(
+                    item.start_byte,
+                    item.end_byte,
+                    item.line,
+                    item.column,
+                    item.end_line,
+                    item.end_column,
+                )),
+            })
+            .collect::<Vec<_>>()
+    })?;
+    classes::analyze_class_declarations(source).map_err(|errors| {
+        errors
+            .into_iter()
+            .map(|error| Diagnostic::new(error.class, error.code, error.message))
+            .collect::<Vec<_>>()
+    })?;
+    let module = lower_source_impl(source, true)?;
     match check_module(&module) {
         Ok(checked) => Ok(checked),
         Err(mut diagnostics) => {
@@ -302,6 +335,7 @@ impl FunctionChecker<'_> {
         }
         returns_on_all_paths
     }
+    #[allow(clippy::too_many_lines)]
     fn check_statement(&mut self, statement: &Statement) -> bool {
         match statement {
             Statement::Let {
@@ -310,7 +344,15 @@ impl FunctionChecker<'_> {
                 value,
             } => {
                 let actual = self.check_expression(value);
-                if !annotation.accepts(&actual) {
+                let valid_reference_init =
+                    matches!(value, Expression::Borrow { .. } | Expression::Name(_))
+                        && matches!(actual, Type::Borrow(_) | Type::MutableBorrow(_))
+                        && annotation.accepts(&actual);
+                if matches!(annotation, Type::Borrow(_) | Type::MutableBorrow(_))
+                    && !valid_reference_init
+                {
+                    self.error(format!("reference local '{name}' must be initialized with a matching explicit borrow expression"));
+                } else if !annotation.accepts(&actual) {
                     self.error(format!(
                         "variable '{name}' is annotated {annotation} but receives {actual}"
                     ));
@@ -340,6 +382,9 @@ impl FunctionChecker<'_> {
                 let actual = value
                     .as_ref()
                     .map_or(Type::None, |v| self.check_expression(v));
+                if matches!(actual, Type::Borrow(_) | Type::MutableBorrow(_)) {
+                    self.error("returning borrowed references is not supported until reference escape analysis is implemented".into());
+                }
                 if !self.expected_return.accepts(&actual) {
                     self.error(format!(
                         "return type mismatch: expected {}, got {actual}",
@@ -398,6 +443,37 @@ impl FunctionChecker<'_> {
     #[allow(clippy::too_many_lines)]
     fn check_expression(&mut self, expression: &Expression) -> Type {
         match expression {
+            Expression::Borrow { name, mutable } => {
+                let Some(referent) = self.lookup(name).cloned() else {
+                    self.error(format!("cannot borrow unknown owner '{name}'"));
+                    return Type::Error;
+                };
+                let target = match referent {
+                    Type::Borrow(_) if *mutable => {
+                        self.error(
+                            "cannot create a mutable reborrow from a shared reference".into(),
+                        );
+                        return Type::Error;
+                    }
+                    Type::Borrow(inner) | Type::MutableBorrow(inner) => *inner,
+                    other => other,
+                };
+                if *mutable {
+                    Type::MutableBorrow(Box::new(target))
+                } else {
+                    Type::Borrow(Box::new(target))
+                }
+            }
+            Expression::Dereference(reference) => match self.check_expression(reference) {
+                Type::Borrow(inner) | Type::MutableBorrow(inner) => *inner,
+                Type::Error => Type::Error,
+                other => {
+                    self.error(format!(
+                        "deref expects Borrow[T] or MutableBorrow[T], got {other}"
+                    ));
+                    Type::Error
+                }
+            },
             Expression::None => Type::None,
             Expression::Bool(_) => Type::Bool,
             Expression::Int(_) => Type::Int,
@@ -491,6 +567,8 @@ impl FunctionChecker<'_> {
                                 | Type::Float
                                 | Type::Bool
                                 | Type::Str
+                                | Type::Borrow(_)
+                                | Type::MutableBorrow(_)
                                 | Type::Any
                                 | Type::Error
                         ) {
@@ -556,6 +634,21 @@ mod tests {
             ty,
         }
     }
+    #[test]
+    fn parses_typed_dictionary_annotations_with_key_and_value_types() {
+        let source = "def identity(values: dict[str, int]) -> dict[str, int]:\n    return values\n";
+        let module = lower_source(source).expect("dict annotation should lower");
+        assert_eq!(
+            module.functions[0].parameters[0].ty,
+            Type::Dict(Box::new(Type::Str), Box::new(Type::Int))
+        );
+        assert_eq!(
+            module.functions[0].returns,
+            Type::Dict(Box::new(Type::Str), Box::new(Type::Int))
+        );
+        assert!(check_module(&module).is_ok());
+    }
+
     #[test]
     fn any_is_assignable_to_and_from_concrete_function_signatures() {
         let source = "def dynamic(value: Any) -> Any:\n    return value\n\ndef typed(value: int) -> int:\n    return value\n\ndef main() -> int:\n    first: int = typed(dynamic(1))\n    second: Any = typed(first)\n    return second\n";
@@ -745,6 +838,14 @@ mod tests {
 /// Returns syntax or semantic-lowering diagnostics for unsupported constructs.
 #[allow(clippy::too_many_lines)]
 pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
+    lower_source_impl(source, false)
+}
+
+#[allow(clippy::too_many_lines)]
+fn lower_source_impl(
+    source: &str,
+    allow_class_declarations: bool,
+) -> Result<Module, Vec<Diagnostic>> {
     let parsed = hertz_parser::parse_module_ast_with_diagnostics(source).map_err(|items| {
         items
             .into_iter()
@@ -764,9 +865,20 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
             .collect::<Vec<_>>()
     })?;
 
+    let class_names = parsed
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            SourceStmt::ClassDef(class) => Some(class.name.clone()),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
     let mut diagnostics = Vec::new();
     let mut functions = Vec::new();
     for statement in &parsed.body {
+        if allow_class_declarations && matches!(statement, SourceStmt::ClassDef(_)) {
+            continue;
+        }
         let SourceStmt::FunctionDef(function) = statement else {
             diagnostics.push(Diagnostic::new(
                 "<module>",
@@ -796,7 +908,11 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
 
         let mut parameters = Vec::new();
         for parameter in &function.parameters {
-            match parameter.annotation.as_ref().and_then(annotation_type) {
+            match parameter
+                .annotation
+                .as_ref()
+                .and_then(|annotation| annotation_type_with_classes(annotation, &class_names))
+            {
                 Some(ty) => parameters.push(Parameter {
                     name: parameter.name.clone(),
                     ty,
@@ -811,7 +927,11 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
                 )),
             }
         }
-        let Some(returns) = function.returns.as_ref().and_then(annotation_type) else {
+        let Some(returns) = function
+            .returns
+            .as_ref()
+            .and_then(|annotation| annotation_type_with_classes(annotation, &class_names))
+        else {
             diagnostics.push(Diagnostic::new(
                 function.name.clone(),
                 "HRT2102",
@@ -828,6 +948,7 @@ pub fn lower_source(source: &str) -> Result<Module, Vec<Diagnostic>> {
             &function.body,
             &function.name,
             &mut known_variables,
+            &class_names,
             &mut diagnostics,
         );
         functions.push(Function {
@@ -889,7 +1010,67 @@ fn annotation_type(expression: &SourceExpr) -> Option<Type> {
     match expression {
         SourceExpr::Name(name) => Type::from_builtin_name(name),
         SourceExpr::Constant(Constant::None) => Some(Type::None),
+        SourceExpr::Subscript { value, slice } => {
+            let SourceExpr::Name(constructor) = value.as_ref() else {
+                return None;
+            };
+            if constructor == "dict" {
+                let SourceExpr::Tuple(items) = slice.as_ref() else {
+                    return None;
+                };
+                if items.len() != 2 {
+                    return None;
+                }
+                return Some(Type::Dict(
+                    Box::new(annotation_type(&items[0])?),
+                    Box::new(annotation_type(&items[1])?),
+                ));
+            }
+            let inner = annotation_type(slice)?;
+            match constructor.as_str() {
+                "Borrow" => Some(Type::Borrow(Box::new(inner))),
+                "MutableBorrow" => Some(Type::MutableBorrow(Box::new(inner))),
+                "list" => Some(Type::List(Box::new(inner))),
+                "set" => Some(Type::Set(Box::new(inner))),
+                _ => None,
+            }
+        }
         _ => None,
+    }
+}
+
+fn annotation_type_with_classes(
+    expression: &SourceExpr,
+    class_names: &BTreeSet<String>,
+) -> Option<Type> {
+    match expression {
+        SourceExpr::Name(name) if class_names.contains(name) => Some(Type::Named(name.clone())),
+        SourceExpr::Subscript { value, slice } => {
+            let SourceExpr::Name(constructor) = value.as_ref() else {
+                return None;
+            };
+            if constructor == "dict" {
+                let SourceExpr::Tuple(items) = slice.as_ref() else {
+                    return None;
+                };
+                if items.len() != 2 {
+                    return None;
+                }
+                return Some(Type::Dict(
+                    Box::new(annotation_type_with_classes(&items[0], class_names)?),
+                    Box::new(annotation_type_with_classes(&items[1], class_names)?),
+                ));
+            }
+            let inner = annotation_type_with_classes(slice, class_names)?;
+            match constructor.as_str() {
+                "Borrow" => Some(Type::Borrow(Box::new(inner))),
+                "MutableBorrow" => Some(Type::MutableBorrow(Box::new(inner))),
+                "list" => Some(Type::List(Box::new(inner))),
+                "set" => Some(Type::Set(Box::new(inner))),
+                _ => None,
+            }
+        }
+        _ => annotation_type(expression),
     }
 }
 
@@ -976,6 +1157,7 @@ fn lower_statements(
     statements: &[SourceStmt],
     function: &str,
     known_variables: &mut BTreeMap<String, Type>,
+    class_names: &BTreeSet<String>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Statement> {
     let mut lowered = Vec::new();
@@ -995,7 +1177,7 @@ fn lower_statements(
                     ));
                     continue;
                 };
-                let Some(annotation) = annotation_type(annotation) else {
+                let Some(annotation) = annotation_type_with_classes(annotation, class_names) else {
                     diagnostics.push(Diagnostic::new(
                         function,
                         "HRT2102",
@@ -1081,10 +1263,21 @@ fn lower_statements(
                     continue;
                 };
                 let mut then_variables = known_variables.clone();
-                let then_body = lower_statements(body, function, &mut then_variables, diagnostics);
+                let then_body = lower_statements(
+                    body,
+                    function,
+                    &mut then_variables,
+                    class_names,
+                    diagnostics,
+                );
                 let mut else_variables = known_variables.clone();
-                let else_body =
-                    lower_statements(else_body, function, &mut else_variables, diagnostics);
+                let else_body = lower_statements(
+                    else_body,
+                    function,
+                    &mut else_variables,
+                    class_names,
+                    diagnostics,
+                );
                 for (name, ty) in &then_variables {
                     if else_variables.get(name) == Some(ty) {
                         known_variables.insert(name.clone(), ty.clone());
@@ -1112,7 +1305,13 @@ fn lower_statements(
                     continue;
                 };
                 let mut loop_variables = known_variables.clone();
-                let body = lower_statements(body, function, &mut loop_variables, diagnostics);
+                let body = lower_statements(
+                    body,
+                    function,
+                    &mut loop_variables,
+                    class_names,
+                    diagnostics,
+                );
                 lowered.push(Statement::While { condition, body });
             }
             SourceStmt::Pass => lowered.push(Statement::Pass),
@@ -1244,6 +1443,27 @@ fn lower_expression(
             function: callee,
             arguments,
         } => {
+            if let SourceExpr::Name(constructor) = callee.as_ref()
+                && constructor == "deref"
+                && arguments.len() == 1
+                && let CallArgument::Positional(reference) = &arguments[0]
+            {
+                return Some(Expression::Dereference(Box::new(lower_expression(
+                    reference,
+                    function,
+                    diagnostics,
+                )?)));
+            }
+            if let SourceExpr::Name(constructor) = callee.as_ref()
+                && matches!(constructor.as_str(), "borrow" | "borrow_mut")
+                && arguments.len() == 1
+                && let CallArgument::Positional(SourceExpr::Name(owner)) = &arguments[0]
+            {
+                return Some(Expression::Borrow {
+                    name: owner.clone(),
+                    mutable: constructor == "borrow_mut",
+                });
+            }
             let SourceExpr::Name(name) = callee.as_ref() else {
                 diagnostics.push(unsupported());
                 return None;
@@ -1277,7 +1497,56 @@ fn lower_expression(
 
 #[cfg(test)]
 mod source_lowering_tests {
-    use super::{check_module, lower_source};
+    use super::{check_module, check_source, lower_source};
+
+    #[test]
+    fn checks_class_declarations_alongside_top_level_functions() {
+        let source = "class Account:\n    balance: int\n    def amount(self) -> int:\n        return 10\n\ndef main() -> int:\n    return 1\n";
+        assert!(check_source(source).is_ok());
+        assert!(
+            lower_source(source).is_err(),
+            "raw HIR lowering still rejects unrepresented class nodes"
+        );
+    }
+
+    #[test]
+    fn checks_nominal_class_types_in_function_signatures_and_locals() {
+        let source = "class Account:
+    balance: int
+
+def preserve(value: Account) -> Account:
+    result: Account = value
+    return result
+";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_nominal_class_annotations() {
+        let source = "def preserve(value: Missing) -> Missing:
+    return value
+";
+        let errors = check_source(source).expect_err("unknown nominal type must be rejected");
+        assert!(errors.iter().any(|error| error.code == "HRT2102"));
+    }
+
+    #[test]
+    fn accepts_borrowed_function_parameter_and_call_with_reference_local() {
+        let source = "def inspect(value: Borrow[int]) -> int:\n    return deref(value)\n\ndef main() -> int:\n    owner: int = 9\n    view: Borrow[int] = borrow(owner)\n    return inspect(view)\n";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn accepts_shared_reborrow_from_mutable_reference() {
+        let source = "def main() -> int:\n    owner: int = 7\n    parent: MutableBorrow[int] = borrow_mut(owner)\n    child: Borrow[int] = borrow(parent)\n    return deref(child)\n";
+        assert!(check_source(source).is_ok());
+    }
+
+    #[test]
+    fn checks_dereference_of_a_borrowed_local() {
+        let source = "def main() -> int:\n    owner: int = 42\n    view: Borrow[int] = borrow(owner)\n    return deref(view)\n";
+        assert!(check_source(source).is_ok());
+    }
 
     #[test]
     fn lowers_and_checks_python_syntax_source() {
@@ -1309,6 +1578,7 @@ mod source_lowering_tests {
 #[cfg(test)]
 mod structured_diagnostic_tests {
     use super::lower_source;
+    use hertz_types::Type;
 
     #[test]
     fn semantic_lowering_diagnostics_include_function_source_spans() {
@@ -1322,6 +1592,86 @@ mod structured_diagnostic_tests {
         assert_eq!(span.line, 1);
         assert_eq!(span.column, 1);
         assert!(span.end_byte > span.start_byte);
+    }
+
+    #[test]
+    fn requires_explicit_borrow_expression_for_borrow_annotations() {
+        let valid = "def inspect(data: list[int]) -> None:\n    view: Borrow[list[int]] = borrow(data)\n    pass\n";
+        assert!(super::check_source(valid).is_ok());
+        let implicit =
+            "def inspect(data: list[int]) -> None:\n    view: Borrow[list[int]] = data\n    pass\n";
+        let errors =
+            super::check_source(implicit).expect_err("implicit reference conversion must fail");
+        assert!(
+            errors
+                .iter()
+                .any(|item| item.message.contains("explicit borrow expression"))
+        );
+    }
+
+    #[test]
+    fn rejects_shared_mutable_borrow_annotation_mismatch() {
+        let source = "def inspect(data: list[int]) -> None:\n    view: MutableBorrow[list[int]] = borrow(data)\n    pass\n";
+        let errors = super::check_source(source)
+            .expect_err("shared expression cannot initialize mutable borrow");
+        assert!(
+            errors
+                .iter()
+                .any(|item| item.message.contains("explicit borrow expression"))
+        );
+    }
+
+    #[test]
+    fn checks_explicit_borrow_expression_type_and_owner_existence() {
+        let valid = "def inspect() -> None:\n    data: list[int] = [1, 2]\n    view: Borrow[list[int]] = borrow(data)\n    pass\n";
+        // The current source subset does not yet lower collection literals.
+        let unresolved =
+            super::check_source(valid).expect_err("collection literal remains unsupported");
+        assert!(
+            !unresolved.is_empty(),
+            "unsupported collection literal must be rejected"
+        );
+
+        let unknown = "def inspect() -> None:\n    view: Borrow[str] = borrow(missing)\n    pass\n";
+        let errors = super::check_source(unknown).expect_err("unknown owner cannot be borrowed");
+        assert!(
+            errors
+                .iter()
+                .any(|item| item.message.contains("cannot borrow unknown owner"))
+        );
+    }
+
+    #[test]
+    fn rejects_borrowed_reference_return_without_escape_analysis() {
+        let source = "def expose(data: list[int]) -> Borrow[list[int]]:\n    view: Borrow[list[int]] = borrow(data)\n    return view\n";
+        let errors = super::check_source(source).expect_err("borrowed return is not supported");
+        assert!(
+            errors
+                .iter()
+                .any(|item| item.message.contains("returning borrowed references"))
+        );
+    }
+
+    #[test]
+    fn parses_python_style_shared_and_mutable_borrow_annotations() {
+        let source = r"
+def inspect(data: Borrow[list[int]]) -> None:
+    pass
+
+def update(data: MutableBorrow[list[int]]) -> None:
+    pass
+";
+        let lowered =
+            lower_source(source).expect("borrowed parameter types are represented in semantic IR");
+        assert_eq!(lowered.functions.len(), 2);
+        assert_eq!(
+            lowered.functions[0].parameters[0].ty,
+            Type::Borrow(Box::new(Type::List(Box::new(Type::Int))))
+        );
+        assert_eq!(
+            lowered.functions[1].parameters[0].ty,
+            Type::MutableBorrow(Box::new(Type::List(Box::new(Type::Int))))
+        );
     }
 
     #[test]

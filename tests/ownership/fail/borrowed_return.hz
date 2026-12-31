@@ -1,0 +1,3 @@
+def invalid(owner: int) -> Borrow[int]:
+    view: Borrow[int] = borrow(owner)
+    return view

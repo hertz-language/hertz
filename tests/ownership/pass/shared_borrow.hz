@@ -1,0 +1,4 @@
+def main() -> int:
+    owner: int = 7
+    view: Borrow[int] = borrow(owner)
+    return deref(view)

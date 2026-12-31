@@ -1,6 +1,6 @@
 # Installing the Hertz development CLI
 
-The v0.0.5 development CLI executable is named `hz` (`hz.exe` on Windows). The historical v0.0.3 release used the older `hertz` executable name.
+The v0.0.6 development CLI executable is named `hz` (`hz.exe` on Windows). The historical v0.0.3 release used the older `hertz` executable name.
 
 ## Build from source
 
@@ -106,9 +106,9 @@ The PowerShell installer verifies the SHA-256 sidecar, installs hz.exe under the
 ~~~bash
 hz self-update --check
 hz self-update
-hz self-update --version 0.0.5
+hz self-update --version 0.0.6
 ~~~
 
 The updater checks GitHub's latest stable release by default, selects the current OS/architecture artifact, verifies its SHA-256 sidecar and smoke-tests the downloaded binary before replacement. Linux replacement uses a same-directory rename and rollback backup. Windows stages a PowerShell helper that applies the replacement after the running hz process exits.
 
-The v0.0.5 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 CLI artifacts; those artifacts are not available until the release workflow succeeds. Native linking on a musl host, every CPU architecture and native distro package formats are not yet supported. SHA-256 verifies artifact integrity against the published sidecar; release signing is a separate future hardening task.
+The v0.0.6 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 CLI artifacts; those artifacts are not available until the release workflow succeeds. Native linking on a musl host, every CPU architecture and native distro package formats are not yet supported. SHA-256 verifies artifact integrity against the published sidecar; release signing is a separate future hardening task.

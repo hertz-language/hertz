@@ -252,6 +252,102 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("graph") => {
+            if args.len() < 2 {
+                eprintln!("error: missing entry source file");
+                usage();
+                return ExitCode::from(2);
+            }
+            let entry = PathBuf::from(&args[1]);
+            let mut roots = vec![
+                entry
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .to_path_buf(),
+            ];
+            let mut index = 2;
+            while index < args.len() {
+                if args[index] == "--search-root" {
+                    if let Some(root) = args.get(index + 1) {
+                        roots.push(PathBuf::from(root));
+                        index += 2;
+                    } else {
+                        eprintln!("hz graph: --search-root requires a directory");
+                        return ExitCode::from(2);
+                    }
+                } else {
+                    eprintln!("hz graph: unknown argument '{}'", args[index]);
+                    return ExitCode::from(2);
+                }
+            }
+            match hertz_semantic::module_graph::resolve_module_graph(&entry, &roots) {
+                Ok(graph) => {
+                    println!("Resolved {} module(s):", graph.modules.len());
+                    for name in &graph.initialization_order {
+                        if let Some(module) = graph.modules.get(name) {
+                            println!("  {name} <- {}", module.dependencies.join(", "));
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(diagnostics) => {
+                    for diagnostic in diagnostics {
+                        eprintln!(
+                            "{} [{}]: {}",
+                            diagnostic.module, diagnostic.code, diagnostic.message
+                        );
+                    }
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("classes") => {
+            if args.len() != 2 {
+                eprintln!("usage: hz classes <file.hz>");
+                return ExitCode::from(2);
+            }
+            let path = Path::new(&args[1]);
+            let source = match fs::read_to_string(path) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("hz classes: cannot read {}: {error}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            };
+            match hertz_semantic::classes::analyze_class_declarations(&source) {
+                Ok(classes) => {
+                    println!("Validated {} class declaration(s):", classes.len());
+                    for class in classes.values() {
+                        println!("class {}:", class.name);
+                        for field in class.fields.values() {
+                            println!("  field {}: {}", field.name, field.ty);
+                        }
+                        for method in class.methods.values() {
+                            let parameters = method
+                                .parameters
+                                .iter()
+                                .map(|(name, ty)| format!("{name}: {ty}"))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            println!(
+                                "  def {}({}) -> {}",
+                                method.name, parameters, method.returns
+                            );
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(diagnostics) => {
+                    for diagnostic in diagnostics {
+                        eprintln!(
+                            "{} [{}]: {}",
+                            diagnostic.class, diagnostic.code, diagnostic.message
+                        );
+                    }
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("object") => {
             if args.len() < 2 {
                 eprintln!("error: missing source file");

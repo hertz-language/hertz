@@ -2,7 +2,7 @@
 
 **Executable:** hz
 **Source extension:** .hz
-**Version:** 0.0.5-dev
+**Version:** 0.0.6-dev
 **Status:** Experimental compiler prototype; Spectrum package management is planned.
 
 ## Implemented commands
@@ -103,3 +103,13 @@ hz check main.hz --format=json
 Text output includes a source excerpt and caret when a diagnostic has a source span. Tabs are expanded to four-column tab stops; source columns are one-based Unicode-scalar columns and byte ranges remain UTF-8 offsets.
 
 JSON output is a JSON array of diagnostic objects. Each object contains code, severity, message, source, span, labels, notes and suggestions. The span is null when a compiler stage has not yet attached source mapping. JSON is written to stderr on failure so stdout remains available for successful command output.
+
+
+## `hz graph`
+
+`hz graph <entry.hz> [--search-root DIR]` resolves the source import graph, reports unresolved imports and cycles, and prints deterministic dependency-first initialization order. Repeat `--search-root` to add search roots. This command does not type-check imported symbols or compile/link multiple modules.
+
+
+## `hz classes`
+
+`hz classes <file.hz>` validates the initial typed class declaration profile and prints the discovered fields and instance-method signatures. `hz check` runs the same declaration validation alongside the existing top-level function checker. Neither command implies native class construction, field access, method dispatch or object lifetime support.

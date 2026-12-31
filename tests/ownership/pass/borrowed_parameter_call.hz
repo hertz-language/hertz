@@ -1,0 +1,12 @@
+def inspect(value: Borrow[int]) -> int:
+    return deref(value)
+
+def main() -> int:
+    owner: int = 9
+    view: Borrow[int] = borrow(owner)
+    return inspect(view)
+
+
+def direct_call() -> int:
+    owner: int = 11
+    return inspect(borrow(owner))

@@ -109,6 +109,65 @@ impl Parser {
         if self.consume_text("class") {
             return self.class_definition(Vec::new());
         }
+        if self.consume_text("import") {
+            let mut aliases = Vec::new();
+            loop {
+                let name = self.dotted_name()?;
+                let as_name = if self.consume_text("as") {
+                    Some(self.expect_kind(TokenKind::Name)?.text.clone())
+                } else {
+                    None
+                };
+                aliases.push(ast::Alias { name, as_name });
+                if !self.consume_text(",") {
+                    break;
+                }
+            }
+            self.end_line();
+            return Some(Stmt::Import(aliases));
+        }
+        if self.consume_text("from") {
+            let mut level = 0_u32;
+            while self.consume_text(".") {
+                level = level.saturating_add(1);
+            }
+            let module = if self.at(TokenKind::Name) {
+                Some(self.dotted_name()?)
+            } else {
+                None
+            };
+            self.expect_text("import")?;
+            let parenthesized = self.consume_text("(");
+            let mut names = Vec::new();
+            loop {
+                let name = if self.consume_text("*") {
+                    "*".to_owned()
+                } else {
+                    self.expect_kind(TokenKind::Name)?.text.clone()
+                };
+                let as_name = if self.consume_text("as") {
+                    Some(self.expect_kind(TokenKind::Name)?.text.clone())
+                } else {
+                    None
+                };
+                names.push(ast::Alias { name, as_name });
+                if !self.consume_text(",") {
+                    break;
+                }
+                if parenthesized && self.at_text(")") {
+                    break;
+                }
+            }
+            if parenthesized {
+                self.expect_text(")")?;
+            }
+            self.end_line();
+            return Some(Stmt::ImportFrom {
+                module,
+                names,
+                level,
+            });
+        }
         if self.consume_text("return") {
             let value = if self.at(TokenKind::Newline) || self.at(TokenKind::EndOfFile) {
                 None
@@ -185,6 +244,16 @@ impl Parser {
         self.end_line();
         Some(Stmt::Expr(first))
     }
+    fn dotted_name(&mut self) -> Option<String> {
+        let mut name = self.expect_kind(TokenKind::Name)?.text.clone();
+        while self.consume_text(".") {
+            let segment = self.expect_kind(TokenKind::Name)?.text.clone();
+            name.push('.');
+            name.push_str(&segment);
+        }
+        Some(name)
+    }
+
     fn function(&mut self, is_async: bool) -> Option<Stmt> {
         self.function_with_decorators(is_async, Vec::new())
     }
@@ -354,6 +423,27 @@ impl Parser {
                 lhs = Expr::Call {
                     function: Box::new(lhs),
                     arguments: args,
+                };
+                continue;
+            }
+            if self.consume_text("[") {
+                let first = self.expression(0)?;
+                let slice = if self.consume_text(",") {
+                    let mut elements = vec![first];
+                    while !self.at_text("]") && !self.at(TokenKind::EndOfFile) {
+                        elements.push(self.expression(0)?);
+                        if !self.consume_text(",") {
+                            break;
+                        }
+                    }
+                    Expr::Tuple(elements)
+                } else {
+                    first
+                };
+                self.expect_text("]")?;
+                lhs = Expr::Subscript {
+                    value: Box::new(lhs),
+                    slice: Box::new(slice),
                 };
                 continue;
             }

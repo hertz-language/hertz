@@ -2,6 +2,23 @@
 
 use std::fmt;
 
+/// Compile-time ownership category for a Hertz value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OwnershipKind {
+    /// Cheap value representation that may be duplicated implicitly.
+    Copy,
+    /// Unique ownership; passing or assigning by value transfers the value.
+    Move,
+}
+
+/// Properties used by semantic ownership analysis and later MIR/drop lowering.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TypeProperties {
+    pub ownership: OwnershipKind,
+    pub needs_drop: bool,
+    pub is_sized: bool,
+}
+
 /// A Hertz type. Any is an explicit opt-in to dynamic type checking; it is never inferred.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Type {
@@ -20,6 +37,10 @@ pub enum Type {
     Dict(Box<Self>, Box<Self>),
     Tuple(Vec<Self>),
     Optional(Box<Self>),
+    /// Non-owning shared reference. Its validity is checked by ownership analysis.
+    Borrow(Box<Self>),
+    /// Non-owning exclusive reference. Its validity is checked by ownership analysis.
+    MutableBorrow(Box<Self>),
     Union(Vec<Self>),
     Function {
         parameters: Vec<Self>,
@@ -31,6 +52,76 @@ pub enum Type {
 }
 
 impl Type {
+    /// Return the compiler-approved ownership and storage properties of this type.
+    ///
+    /// User-defined named types are conservatively non-Copy. Small tuples and
+    /// optional/union values are Copy only when every contained type is Copy.
+    #[must_use]
+    pub fn properties(&self) -> TypeProperties {
+        let ownership = match self {
+            Self::None
+            | Self::Bool
+            | Self::Int
+            | Self::Float
+            | Self::Function { .. }
+            | Self::Error
+            | Self::Borrow(_) => OwnershipKind::Copy,
+            Self::Tuple(items) | Self::Union(items) => {
+                if items
+                    .iter()
+                    .all(|item| item.properties().ownership == OwnershipKind::Copy)
+                {
+                    OwnershipKind::Copy
+                } else {
+                    OwnershipKind::Move
+                }
+            }
+            Self::Optional(inner) => inner.properties().ownership,
+            Self::MutableBorrow(_)
+            | Self::Str
+            | Self::Bytes
+            | Self::List(_)
+            | Self::Set(_)
+            | Self::Dict(_, _)
+            | Self::Named(_)
+            | Self::Object
+            | Self::Any => OwnershipKind::Move,
+        };
+        let needs_drop = match self {
+            Self::Str
+            | Self::Bytes
+            | Self::List(_)
+            | Self::Set(_)
+            | Self::Dict(_, _)
+            | Self::Named(_)
+            | Self::Object
+            | Self::Any => true,
+            Self::Tuple(items) | Self::Union(items) => {
+                items.iter().any(|item| item.properties().needs_drop)
+            }
+            Self::Optional(inner) => inner.properties().needs_drop,
+            Self::None
+            | Self::Bool
+            | Self::Int
+            | Self::Float
+            | Self::Function { .. }
+            | Self::Borrow(_)
+            | Self::MutableBorrow(_)
+            | Self::Error => false,
+        };
+        TypeProperties {
+            ownership,
+            needs_drop,
+            is_sized: true,
+        }
+    }
+
+    /// Whether this type may be copied implicitly under Hertz ownership rules.
+    #[must_use]
+    pub fn is_copy(&self) -> bool {
+        self.properties().ownership == OwnershipKind::Copy
+    }
+
     /// Resolve a supported built-in annotation name.
     #[must_use]
     pub fn from_builtin_name(name: &str) -> Option<Self> {
@@ -124,6 +215,8 @@ impl fmt::Display for Type {
                     .join(", ")
             ),
             Self::Optional(inner) => write!(f, "{inner} | None"),
+            Self::Borrow(inner) => write!(f, "Borrow[{inner}]"),
+            Self::MutableBorrow(inner) => write!(f, "MutableBorrow[{inner}]"),
             Self::Union(items) => f.write_str(
                 &items
                     .iter()
@@ -175,6 +268,37 @@ mod tests {
         assert_eq!(
             Type::common_type(&Type::Int, &Type::Object),
             Some(Type::Object)
+        );
+    }
+
+    #[test]
+    fn ownership_properties_match_hertz_copy_and_move_rules() {
+        use super::{OwnershipKind, Type, TypeProperties};
+        assert_eq!(
+            Type::Int.properties(),
+            TypeProperties {
+                ownership: OwnershipKind::Copy,
+                needs_drop: false,
+                is_sized: true
+            }
+        );
+        assert!(Type::Bool.is_copy());
+        assert!(Type::Tuple(vec![Type::Int, Type::Float]).is_copy());
+        assert!(!Type::Tuple(vec![Type::Int, Type::Str]).is_copy());
+        assert!(!Type::Str.is_copy());
+        assert!(!Type::Bytes.is_copy());
+        assert!(!Type::List(Box::new(Type::Int)).is_copy());
+        assert!(!Type::Dict(Box::new(Type::Str), Box::new(Type::Int)).is_copy());
+        assert!(!Type::Named("User".into()).is_copy());
+        assert!(Type::Optional(Box::new(Type::Int)).is_copy());
+        assert!(!Type::Optional(Box::new(Type::Str)).is_copy());
+        assert!(Type::Borrow(Box::new(Type::Str)).is_copy());
+        assert!(!Type::MutableBorrow(Box::new(Type::Str)).is_copy());
+        assert!(!Type::Borrow(Box::new(Type::Str)).properties().needs_drop);
+        assert!(
+            !Type::MutableBorrow(Box::new(Type::Str))
+                .properties()
+                .needs_drop
         );
     }
 

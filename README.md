@@ -4,9 +4,9 @@
 
 Hertz is an experimental, strictly statically typed native-compilation language with Python-style syntax. Hertz supports a deliberately selected Python syntax profile, not all Python syntax or runtime behavior. Source files use the .hz extension; the compiler and runtime are implemented in Rust.
 
-> **Current development:** v0.0.5 adds the strict static typing policy, explicit Any escape hatch, basic local inference, CLI self-update and Linux/Windows installers. These additions are under verification and are not released yet.
+> **Current development:** v0.0.6 is the runtime and language expansion milestone. The workspace package version is now 0.0.6-dev. Runtime ABI/ownership, strings/bytes, collections, callable values, modules, classes, native objects and Hertz-native standard-library APIs are being implemented. This is not a release candidate.
 >
-> **v0.0.6 runtime work:** internal Rust TCP and bounded HTTP primitives are now under test. They are not yet importable from `.hz` source; v0.0.6 is not released.
+> **Execution boundary:** internal Rust runtime primitives and MIR ownership checks do not imply native Hertz support. A feature is supported only after source lowering, native code generation, linking and executable acceptance tests are complete.
 
 The v0.0.4 release CLI is named `hz`; the historical v0.0.3 release used the executable name `hertz`.
 
@@ -107,7 +107,7 @@ Windows x86_64, from PowerShell:
 irm https://raw.githubusercontent.com/hertz-language/hertz/main/scripts/install-hz.ps1 | iex
 ~~~
 
-The installers verify the SHA-256 sidecar before installing. The Linux installer uses a user-local install directory by default; set HERTZ_INSTALL_DIR to override it. The Windows installer uses the current user's LocalAppData directory and updates the user PATH. The v0.0.5 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 artifacts; publication is pending hosted CI and release gates. Native deb/rpm/AppImage/MSI packages, ARM64 and other CPU architectures are not yet provided.
+The installers verify the SHA-256 sidecar before installing. The Linux installer uses a user-local install directory by default; set HERTZ_INSTALL_DIR to override it. The Windows installer uses the current user's LocalAppData directory and updates the user PATH. The v0.0.6 release workflow is configured to publish Linux x86_64 glibc, Linux x86_64 musl and Windows x86_64 artifacts; publication is pending hosted CI and release gates. Native deb/rpm/AppImage/MSI packages, ARM64 and other CPU architectures are not yet provided.
 
 Use hz self-update --check to check for a stable release, or hz self-update to download, verify and install it. On Windows the replacement is applied after the current hz process exits. Self-update currently requires curl and the platform checksum tools.
 

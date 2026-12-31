@@ -60,8 +60,14 @@ fn clif_type(ty: &Type) -> Result<cranelift_codegen::ir::Type, CodegenError> {
         Type::Any => Err(CodegenError::Unsupported(
             "dynamic Any values are not yet supported by the native ABI".into(),
         )),
+        Type::Borrow(_) | Type::MutableBorrow(_) => Err(CodegenError::Unsupported(
+            "borrowed parameters are type-checked but are not yet supported by the native ownership ABI".into(),
+        )),
         Type::None => Err(CodegenError::Unsupported(
             "None is not a value-bearing Cranelift ABI type".into(),
+        )),
+        Type::Object => Err(CodegenError::Unsupported(
+            "object values require a native object ABI, which is not implemented".into(),
         )),
         other => Err(CodegenError::Unsupported(format!(
             "Cranelift backend does not yet lower {other}"
@@ -95,7 +101,92 @@ fn format_semantic_errors(
         .join("\n")
 }
 
+fn preflight_native_abi(module: &HertzModule) -> Result<(), CodegenError> {
+    fn inspect(expression: &hertz_semantic::Expression) -> Result<(), CodegenError> {
+        use hertz_semantic::Expression;
+        match expression {
+            Expression::Dereference(_) => Err(CodegenError::Unsupported(
+                "dereference requires an ownership-aware native ABI, which is not implemented"
+                    .into(),
+            )),
+            Expression::Binary { left, right, .. } | Expression::Compare { left, right, .. } => {
+                inspect(left)?;
+                inspect(right)
+            }
+            Expression::Unary { value, .. } => inspect(value),
+            Expression::Boolean { values, .. }
+            | Expression::Call {
+                arguments: values, ..
+            } => {
+                for value in values {
+                    inspect(value)?;
+                }
+                Ok(())
+            }
+            Expression::Borrow { .. }
+            | Expression::None
+            | Expression::Bool(_)
+            | Expression::Int(_)
+            | Expression::Float(_)
+            | Expression::Str(_)
+            | Expression::Name(_) => Ok(()),
+        }
+    }
+
+    fn inspect_statements(statements: &[hertz_semantic::Statement]) -> Result<(), CodegenError> {
+        for statement in statements {
+            match statement {
+                hertz_semantic::Statement::Let { value, .. }
+                | hertz_semantic::Statement::Assign { value, .. }
+                | hertz_semantic::Statement::Expression(value) => inspect(value)?,
+                hertz_semantic::Statement::Return(value) => {
+                    if let Some(value) = value {
+                        inspect(value)?;
+                    }
+                }
+                hertz_semantic::Statement::If {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    inspect(condition)?;
+                    inspect_statements(then_body)?;
+                    inspect_statements(else_body)?;
+                }
+                hertz_semantic::Statement::While { condition, body } => {
+                    inspect(condition)?;
+                    inspect_statements(body)?;
+                }
+                hertz_semantic::Statement::Pass => {}
+            }
+        }
+        Ok(())
+    }
+
+    for function in &module.functions {
+        for parameter in &function.parameters {
+            if matches!(parameter.ty, Type::Borrow(_) | Type::MutableBorrow(_)) {
+                return Err(CodegenError::Unsupported(
+                    "borrowed parameters require caller-to-callee loan propagation in the native ownership ABI"
+                        .into(),
+                ));
+            }
+            let _ = clif_type(&parameter.ty)?;
+        }
+        let _ = clif_type(&function.returns).or_else(|error| {
+            if function.returns == Type::None {
+                Ok(types::I8)
+            } else {
+                Err(error)
+            }
+        })?;
+        inspect_statements(&function.body)?;
+    }
+    Ok(())
+}
+
 fn checked_mir(module: &HertzModule) -> Result<MirModule, CodegenError> {
+    preflight_native_abi(module)?;
     let checked = check_module(module)
         .map_err(|diagnostics| CodegenError::Semantic(format_semantic_errors(diagnostics)))?;
     let mir = lower_module(module, &checked).map_err(|diagnostics| {
@@ -377,7 +468,9 @@ fn emit_mir_instruction(
             };
             define_value(values, *result, value, ty.clone(), function_name)
         }
-        Instruction::LoadLocal { result, local, ty } => {
+        Instruction::LoadLocal {
+            result, local, ty, ..
+        } => {
             let variable = variables.get(local).copied().ok_or_else(|| {
                 CodegenError::Unsupported(format!(
                     "function '{function_name}': unknown MIR local {}",
@@ -387,6 +480,20 @@ fn emit_mir_instruction(
             let value = builder.use_var(variable);
             define_value(values, *result, value, ty.clone(), function_name)
         }
+        Instruction::BorrowLocal { .. }
+        | Instruction::ReferenceRead { .. }
+        | Instruction::DereferenceReference { .. }
+        | Instruction::CreateReference { .. }
+        | Instruction::EndBorrow { .. }
+        | Instruction::UnbindReference { .. }
+        | Instruction::CopyReference { .. }
+        | Instruction::MoveReference { .. }
+        | Instruction::MutatePlace { .. } | Instruction::ReadPlace { .. }
+        | Instruction::MovePlace { .. } | Instruction::StorePlace { .. }
+        | Instruction::DropLocal { .. } | Instruction::DropPlace { .. }
+        | Instruction::BorrowUse { .. } => Err(CodegenError::Unsupported(
+            "ownership loan MIR requires the ownership-aware native ABI, which is not enabled for this backend subset".into(),
+        )),
         Instruction::StoreLocal { local, value } => {
             let variable = variables.get(local).copied().ok_or_else(|| {
                 CodegenError::Unsupported(format!(
@@ -628,6 +735,38 @@ mod tests {
         let output = directory.path().join("any.o");
         let error = emit_object(&module, &output).expect_err("Any must not be silently lowered");
         assert!(error.to_string().contains("dynamic Any values"));
+    }
+
+    #[test]
+    fn rejects_borrowed_parameters_until_ownership_abi_exists() {
+        let source = "def inspect(value: Borrow[str]) -> None:\n    pass\ndef main() -> int:\n    return 0\n";
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("borrow.o");
+        let error = compile_source_to_object(source, &output)
+            .expect_err("borrowed parameter must not be lowered without an ABI");
+        assert!(
+            error
+                .to_string()
+                .contains("caller-to-callee loan propagation")
+        );
+        assert!(
+            !output.exists(),
+            "unsupported ownership ABI must emit no object"
+        );
+    }
+
+    #[test]
+    fn rejects_dereference_until_ownership_native_abi_exists() {
+        let source = "def main() -> int:\n    owner: int = 42\n    view: Borrow[int] = borrow(owner)\n    return deref(view)\n";
+        let directory = tempfile::tempdir().expect("tempdir");
+        let output = directory.path().join("deref.o");
+        let error = compile_source_to_object(source, &output)
+            .expect_err("dereference must not be emitted without native ownership ABI");
+        assert!(error.to_string().contains("ownership-aware native ABI"));
+        assert!(
+            !output.exists(),
+            "unsupported ownership MIR must emit no object"
+        );
     }
 
     #[test]
@@ -919,6 +1058,8 @@ fn backend_rejects_unverified_mir_before_object_emission() {
             parameters: vec![],
             returns: Type::None,
             locals: vec![],
+            borrows: vec![],
+            reference_bindings: vec![],
             blocks: vec![],
             entry: BlockId(0),
         }],

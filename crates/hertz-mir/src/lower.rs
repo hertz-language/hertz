@@ -8,14 +8,15 @@
 //! explicitly until their CFG lowering is implemented.
 
 use super::{
-    BasicBlock, BlockId, Function, Instruction, LiteralValue, Local, LocalId, Module, Terminator,
+    BasicBlock, BlockId, BorrowId, BorrowKind, BorrowRecord, BorrowRegion, Function, Instruction,
+    LiteralValue, Local, LocalAccess, LocalId, Module, Place, ReferenceBinding, Terminator,
 };
 use hertz_diagnostics::Diagnostic;
 use hertz_semantic::{
     BooleanOperator, CheckedModule, Expression, Module as SemanticModule, Statement,
 };
 use hertz_types::Type;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 struct Value {
@@ -34,6 +35,9 @@ struct FunctionLowerer<'a> {
     next_block: u32,
     current_terminated: bool,
     next_value: u32,
+    next_borrow: u32,
+    borrows: Vec<BorrowRecord>,
+    reference_bindings: Vec<ReferenceBinding>,
 }
 
 impl<'a> FunctionLowerer<'a> {
@@ -49,6 +53,9 @@ impl<'a> FunctionLowerer<'a> {
             next_block: 1,
             current_terminated: false,
             next_value: 0,
+            next_borrow: 0,
+            borrows: Vec::new(),
+            reference_bindings: Vec::new(),
         };
         for (index, parameter) in source.parameters.iter().enumerate() {
             let parameter_index =
@@ -65,6 +72,49 @@ impl<'a> FunctionLowerer<'a> {
                 .last_mut()
                 .expect("function scope exists")
                 .insert(parameter.name.clone(), id);
+            let kind = match &parameter.ty {
+                Type::Borrow(_) => Some(BorrowKind::Shared),
+                Type::MutableBorrow(_) => Some(BorrowKind::Mutable),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                let borrow = BorrowId(lowerer.next_borrow);
+                lowerer.next_borrow += 1;
+                let region = BorrowRegion {
+                    start: BlockId(0),
+                    end: BlockId(0),
+                };
+                let place = Place {
+                    local: id,
+                    projections: vec![super::Projection::Dereference],
+                };
+                let result = lowerer.next_value;
+                lowerer.next_value += 1;
+                lowerer.borrows.push(BorrowRecord {
+                    id: borrow,
+                    place: place.clone(),
+                    kind,
+                    region,
+                    parent: None,
+                });
+                lowerer.reference_bindings.push(ReferenceBinding {
+                    local: id,
+                    borrow,
+                    kind,
+                });
+                lowerer.instructions.push(Instruction::BorrowLocal {
+                    result,
+                    borrow,
+                    place,
+                    kind,
+                    region,
+                    parent: None,
+                });
+                lowerer.instructions.push(Instruction::StoreLocal {
+                    local: id,
+                    value: result,
+                });
+            }
         }
         lowerer
     }
@@ -166,6 +216,11 @@ impl<'a> FunctionLowerer<'a> {
             result: id,
             local: local.id,
             ty: local.ty.clone(),
+            access: if local.ty.is_copy() {
+                LocalAccess::Copy
+            } else {
+                LocalAccess::Move
+            },
         });
         Ok(Value {
             id,
@@ -308,9 +363,142 @@ impl<'a> FunctionLowerer<'a> {
         Ok(Value { id, ty })
     }
 
-    #[allow(clippy::too_many_lines)]
     fn lower_expression(&mut self, expression: &Expression) -> Result<Value, Diagnostic> {
+        self.lower_expression_with_borrow(expression, false)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn lower_expression_with_borrow(
+        &mut self,
+        expression: &Expression,
+        borrow_non_copy: bool,
+    ) -> Result<Value, Diagnostic> {
         match expression {
+            Expression::Dereference(reference) => {
+                let Expression::Name(name) = reference.as_ref() else {
+                    return Err(self.diagnostic(
+                        "HRT3121",
+                        "deref currently requires a named reference local",
+                    ));
+                };
+                let local = self.lookup_local(name).cloned().ok_or_else(|| {
+                    self.diagnostic(
+                        "HRT3105",
+                        format!("unknown reference local '{name}' during dereference lowering"),
+                    )
+                })?;
+                let binding = self
+                    .reference_bindings
+                    .iter()
+                    .rev()
+                    .find(|binding| binding.local == local.id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        self.diagnostic(
+                            "HRT3120",
+                            format!("reference local '{name}' has no known loan provenance"),
+                        )
+                    })?;
+                let ty = match &local.ty {
+                    Type::Borrow(inner) | Type::MutableBorrow(inner) => inner.as_ref().clone(),
+                    other => {
+                        return Err(self.diagnostic(
+                            "HRT3122",
+                            format!("deref expects a reference local, got {other}"),
+                        ));
+                    }
+                };
+                let id = self.fresh_value()?;
+                self.instructions.push(Instruction::DereferenceReference {
+                    result: id,
+                    local: local.id,
+                    borrow: binding.borrow,
+                    kind: binding.kind,
+                    ty: ty.clone(),
+                });
+                Ok(Value { id, ty })
+            }
+            Expression::Borrow { name, mutable } => {
+                let owner = self.lookup_local(name).cloned().ok_or_else(|| {
+                    self.diagnostic(
+                        "HRT3115",
+                        format!("cannot resolve borrow owner '{name}' to a local place"),
+                    )
+                })?;
+                let (referent_type, place, parent) = match &owner.ty {
+                    Type::Borrow(_) if *mutable => {
+                        return Err(self.diagnostic(
+                            "HRT3123",
+                            "cannot mutably reborrow through a shared reference",
+                        ));
+                    }
+                    Type::Borrow(inner) | Type::MutableBorrow(inner) => {
+                        let parent = self
+                            .reference_bindings
+                            .iter()
+                            .rev()
+                            .find(|binding| binding.local == owner.id)
+                            .cloned()
+                            .ok_or_else(|| {
+                                self.diagnostic(
+                                    "HRT3124",
+                                    "reborrow source has no active loan provenance",
+                                )
+                            })?;
+                        let record = self
+                            .borrows
+                            .iter()
+                            .find(|record| record.id == parent.borrow)
+                            .ok_or_else(|| {
+                                self.diagnostic(
+                                    "HRT3124",
+                                    "reborrow source loan metadata is missing",
+                                )
+                            })?;
+                        (
+                            inner.as_ref().clone(),
+                            record.place.clone(),
+                            Some(parent.borrow),
+                        )
+                    }
+                    _ => (owner.ty.clone(), Place::local(owner.id), None),
+                };
+                let kind = if *mutable {
+                    BorrowKind::Mutable
+                } else {
+                    BorrowKind::Shared
+                };
+                let ty = if *mutable {
+                    Type::MutableBorrow(Box::new(referent_type))
+                } else {
+                    Type::Borrow(Box::new(referent_type))
+                };
+                let borrow = BorrowId(self.next_borrow);
+                self.next_borrow = self.next_borrow.checked_add(1).ok_or_else(|| {
+                    self.diagnostic("HRT3117", "MIR borrow identifier space exhausted")
+                })?;
+                let region = BorrowRegion {
+                    start: self.current_block,
+                    end: self.current_block,
+                };
+                let result = self.fresh_value()?;
+                self.borrows.push(BorrowRecord {
+                    id: borrow,
+                    place: place.clone(),
+                    kind,
+                    region,
+                    parent,
+                });
+                self.instructions.push(Instruction::BorrowLocal {
+                    result,
+                    borrow,
+                    place,
+                    kind,
+                    region,
+                    parent,
+                });
+                Ok(Value { id: result, ty })
+            }
             Expression::None => self.emit_literal(LiteralValue::None, Type::None),
             Expression::Bool(value) => self.emit_literal(LiteralValue::Bool(*value), Type::Bool),
             Expression::Int(value) => self.emit_literal(LiteralValue::Int(*value), Type::Int),
@@ -326,16 +514,45 @@ impl<'a> FunctionLowerer<'a> {
                     )
                 })?;
                 let id = self.fresh_value()?;
-                self.instructions.push(Instruction::LoadLocal {
-                    result: id,
-                    local: local.id,
-                    ty: local.ty.clone(),
-                });
+                if matches!(local.ty, Type::Borrow(_) | Type::MutableBorrow(_)) {
+                    let binding = self
+                        .reference_bindings
+                        .iter()
+                        .rev()
+                        .find(|binding| binding.local == local.id)
+                        .cloned()
+                        .ok_or_else(|| {
+                            self.diagnostic(
+                                "HRT3120",
+                                format!("reference local '{name}' has no known loan provenance"),
+                            )
+                        })?;
+                    self.instructions.push(Instruction::ReferenceRead {
+                        result: id,
+                        local: local.id,
+                        borrow: binding.borrow,
+                        kind: binding.kind,
+                        ty: local.ty.clone(),
+                    });
+                } else {
+                    self.instructions.push(Instruction::LoadLocal {
+                        result: id,
+                        local: local.id,
+                        ty: local.ty.clone(),
+                        access: if local.ty.is_copy() {
+                            LocalAccess::Copy
+                        } else if borrow_non_copy {
+                            LocalAccess::SharedBorrow
+                        } else {
+                            LocalAccess::Move
+                        },
+                    });
+                }
                 Ok(Value { id, ty: local.ty })
             }
             Expression::Binary { op, left, right } => {
-                let left = self.lower_expression(left)?;
-                let right = self.lower_expression(right)?;
+                let left = self.lower_expression_with_borrow(left, false)?;
+                let right = self.lower_expression_with_borrow(right, false)?;
                 let ty = match op {
                     hertz_semantic::BinaryOperator::Divide => Type::Float,
                     _ => left.ty.clone(),
@@ -351,7 +568,7 @@ impl<'a> FunctionLowerer<'a> {
                 Ok(Value { id, ty })
             }
             Expression::Unary { op, value } => {
-                let value = self.lower_expression(value)?;
+                let value = self.lower_expression_with_borrow(value, false)?;
                 let ty = if *op == hertz_semantic::UnaryOperator::Not {
                     Type::Bool
                 } else {
@@ -367,8 +584,8 @@ impl<'a> FunctionLowerer<'a> {
                 Ok(Value { id, ty })
             }
             Expression::Compare { op, left, right } => {
-                let left = self.lower_expression(left)?;
-                let right = self.lower_expression(right)?;
+                let left = self.lower_expression_with_borrow(left, true)?;
+                let right = self.lower_expression_with_borrow(right, true)?;
                 let id = self.fresh_value()?;
                 self.instructions.push(Instruction::Compare {
                     result: id,
@@ -383,10 +600,40 @@ impl<'a> FunctionLowerer<'a> {
                 function,
                 arguments,
             } => {
+                let borrow_arguments = matches!(
+                    function.as_str(),
+                    "print" | "str" | "int" | "float" | "bool"
+                );
+                let borrowed_loans = arguments
+                    .iter()
+                    .filter_map(|argument| {
+                        let Expression::Name(name) = argument else {
+                            return None;
+                        };
+                        let local = self.lookup_local(name)?;
+                        if !matches!(local.ty, Type::Borrow(_) | Type::MutableBorrow(_)) {
+                            return None;
+                        }
+                        self.reference_bindings
+                            .iter()
+                            .rev()
+                            .find(|binding| binding.local == local.id)
+                            .map(|binding| binding.borrow)
+                    })
+                    .collect::<Vec<_>>();
+                let borrow_count_before_arguments = self.borrows.len();
                 let arguments = arguments
                     .iter()
-                    .map(|argument| self.lower_expression(argument))
+                    .map(|argument| self.lower_expression_with_borrow(argument, borrow_arguments))
                     .collect::<Result<Vec<_>, _>>()?;
+                let mut borrowed_loans = borrowed_loans;
+                borrowed_loans.extend(
+                    self.borrows[borrow_count_before_arguments..]
+                        .iter()
+                        .map(|record| record.id),
+                );
+                borrowed_loans.sort();
+                borrowed_loans.dedup();
                 let returns = if let Some(signature) = self.checked.functions.get(function) {
                     signature.returns.clone()
                 } else {
@@ -415,6 +662,9 @@ impl<'a> FunctionLowerer<'a> {
                     arguments: arguments.iter().map(|argument| argument.id).collect(),
                     returns: returns.clone(),
                 });
+                for borrow in borrowed_loans {
+                    self.instructions.push(Instruction::BorrowUse { borrow });
+                }
                 if let Some(id) = result {
                     Ok(Value { id, ty: returns })
                 } else {
@@ -424,6 +674,7 @@ impl<'a> FunctionLowerer<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn lower_statement(&mut self, statement: &Statement) -> Result<(), Diagnostic> {
         if self.current_terminated {
             return Err(self.diagnostic("HRT3108", "statement appears after a terminating return"));
@@ -434,12 +685,147 @@ impl<'a> FunctionLowerer<'a> {
                 annotation,
                 value,
             } => {
-                let value = self.lower_expression(value)?;
                 let local = self.allocate_local(name.clone(), annotation.clone())?;
-                self.instructions.push(Instruction::StoreLocal {
-                    local,
-                    value: value.id,
-                });
+                if let Expression::Borrow {
+                    name: owner_name,
+                    mutable,
+                } = value
+                {
+                    let owner = self.lookup_local(owner_name).cloned().ok_or_else(|| {
+                        self.diagnostic(
+                            "HRT3115",
+                            format!("cannot resolve borrow owner '{owner_name}' to a local place"),
+                        )
+                    })?;
+                    let (referent_type, place, parent) = match &owner.ty {
+                        Type::Borrow(_) if *mutable => {
+                            return Err(self.diagnostic(
+                                "HRT3123",
+                                "cannot mutably reborrow through a shared reference",
+                            ));
+                        }
+                        Type::Borrow(inner) | Type::MutableBorrow(inner) => {
+                            let parent_binding = self
+                                .reference_bindings
+                                .iter()
+                                .rev()
+                                .find(|binding| binding.local == owner.id)
+                                .cloned()
+                                .ok_or_else(|| {
+                                    self.diagnostic(
+                                        "HRT3124",
+                                        "reborrow source has no active loan provenance",
+                                    )
+                                })?;
+                            let parent_record = self
+                                .borrows
+                                .iter()
+                                .find(|record| record.id == parent_binding.borrow)
+                                .cloned()
+                                .ok_or_else(|| {
+                                    self.diagnostic(
+                                        "HRT3124",
+                                        "reborrow source loan metadata is missing",
+                                    )
+                                })?;
+                            (
+                                inner.as_ref().clone(),
+                                parent_record.place,
+                                Some(parent_binding.borrow),
+                            )
+                        }
+                        _ => (owner.ty.clone(), Place::local(owner.id), None),
+                    };
+                    let (kind, expected) = if *mutable {
+                        (
+                            BorrowKind::Mutable,
+                            Type::MutableBorrow(Box::new(referent_type)),
+                        )
+                    } else {
+                        (BorrowKind::Shared, Type::Borrow(Box::new(referent_type)))
+                    };
+                    if *annotation != expected {
+                        return Err(self.diagnostic("HRT3116", format!("reference local '{name}' has type {annotation}, but its borrow expression produces {expected}")));
+                    }
+                    let borrow = BorrowId(self.next_borrow);
+                    self.next_borrow = self.next_borrow.checked_add(1).ok_or_else(|| {
+                        self.diagnostic("HRT3117", "MIR borrow identifier space exhausted")
+                    })?;
+                    let region = BorrowRegion {
+                        start: self.current_block,
+                        end: self.current_block,
+                    };
+                    let result = self.fresh_value()?;
+                    self.borrows.push(BorrowRecord {
+                        id: borrow,
+                        place: place.clone(),
+                        kind,
+                        region,
+                        parent,
+                    });
+                    self.reference_bindings.push(ReferenceBinding {
+                        local,
+                        borrow,
+                        kind,
+                    });
+                    self.instructions.push(Instruction::CreateReference {
+                        result,
+                        destination: local,
+                        borrow,
+                        place,
+                        kind,
+                        region,
+                        parent,
+                    });
+                } else if let Expression::Name(source_name) = value {
+                    let source = self.lookup_local(source_name).cloned().ok_or_else(|| {
+                        self.diagnostic(
+                            "HRT3118",
+                            format!("unknown reference source '{source_name}'"),
+                        )
+                    })?;
+                    if let Some(binding) = self
+                        .reference_bindings
+                        .iter()
+                        .rev()
+                        .find(|binding| binding.local == source.id)
+                        .cloned()
+                    {
+                        if source.ty != *annotation {
+                            return Err(self.diagnostic("HRT3119", format!("reference transfer from '{}' has type {}, destination '{}' has type {}", source_name, source.ty, name, annotation)));
+                        }
+                        match binding.kind {
+                            BorrowKind::Shared => {
+                                self.instructions.push(Instruction::CopyReference {
+                                    source: source.id,
+                                    destination: local,
+                                    borrow: binding.borrow,
+                                })
+                            }
+                            BorrowKind::Mutable => {
+                                self.instructions.push(Instruction::MoveReference {
+                                    source: source.id,
+                                    destination: local,
+                                    borrow: binding.borrow,
+                                })
+                            }
+                        }
+                        self.reference_bindings
+                            .push(ReferenceBinding { local, ..binding });
+                    } else {
+                        let value = self.lower_expression(value)?;
+                        self.instructions.push(Instruction::StoreLocal {
+                            local,
+                            value: value.id,
+                        });
+                    }
+                } else {
+                    let value = self.lower_expression(value)?;
+                    self.instructions.push(Instruction::StoreLocal {
+                        local,
+                        value: value.id,
+                    });
+                }
             }
             Statement::Assign { name, value } => {
                 let local = self.lookup_local(name).cloned().ok_or_else(|| {
@@ -448,11 +834,136 @@ impl<'a> FunctionLowerer<'a> {
                         format!("assignment to unknown local '{name}' during MIR lowering"),
                     )
                 })?;
-                let value = self.lower_expression(value)?;
-                self.instructions.push(Instruction::StoreLocal {
-                    local: local.id,
-                    value: value.id,
-                });
+                if let Expression::Borrow {
+                    name: owner_name,
+                    mutable,
+                } = value
+                {
+                    if let Some(previous) = self
+                        .reference_bindings
+                        .iter()
+                        .rev()
+                        .find(|binding| binding.local == local.id)
+                        .cloned()
+                    {
+                        self.instructions.push(Instruction::UnbindReference {
+                            local: local.id,
+                            borrow: previous.borrow,
+                        });
+                    }
+                    let owner = self.lookup_local(owner_name).cloned().ok_or_else(|| {
+                        self.diagnostic(
+                            "HRT3115",
+                            format!("cannot resolve borrow owner '{owner_name}' to a local place"),
+                        )
+                    })?;
+                    let (kind, expected) = if *mutable {
+                        (
+                            BorrowKind::Mutable,
+                            Type::MutableBorrow(Box::new(owner.ty.clone())),
+                        )
+                    } else {
+                        (BorrowKind::Shared, Type::Borrow(Box::new(owner.ty.clone())))
+                    };
+                    if local.ty != expected {
+                        return Err(self.diagnostic("HRT3116", format!("reference local '{name}' has type {}, but its borrow expression produces {expected}", local.ty)));
+                    }
+                    let borrow = BorrowId(self.next_borrow);
+                    self.next_borrow = self.next_borrow.checked_add(1).ok_or_else(|| {
+                        self.diagnostic("HRT3117", "MIR borrow identifier space exhausted")
+                    })?;
+                    let region = BorrowRegion {
+                        start: self.current_block,
+                        end: self.current_block,
+                    };
+                    let place = Place::local(owner.id);
+                    let result = self.fresh_value()?;
+                    self.borrows.push(BorrowRecord {
+                        id: borrow,
+                        place: place.clone(),
+                        kind,
+                        region,
+                        parent: None,
+                    });
+                    self.reference_bindings.push(ReferenceBinding {
+                        local: local.id,
+                        borrow,
+                        kind,
+                    });
+                    self.instructions.push(Instruction::CreateReference {
+                        result,
+                        destination: local.id,
+                        borrow,
+                        place,
+                        kind,
+                        region,
+                        parent: None,
+                    });
+                } else if let Expression::Name(source_name) = value {
+                    let source = self.lookup_local(source_name).cloned().ok_or_else(|| {
+                        self.diagnostic(
+                            "HRT3118",
+                            format!("unknown reference source '{source_name}'"),
+                        )
+                    })?;
+                    if let Some(binding) = self
+                        .reference_bindings
+                        .iter()
+                        .rev()
+                        .find(|binding| binding.local == source.id)
+                        .cloned()
+                    {
+                        if source.id != local.id {
+                            if let Some(previous) = self
+                                .reference_bindings
+                                .iter()
+                                .rev()
+                                .find(|binding| binding.local == local.id)
+                                .cloned()
+                            {
+                                self.instructions.push(Instruction::UnbindReference {
+                                    local: local.id,
+                                    borrow: previous.borrow,
+                                });
+                            }
+                        }
+                        if source.ty != local.ty {
+                            return Err(self.diagnostic("HRT3119", format!("reference assignment from '{}' has type {}, destination '{}' has type {}", source_name, source.ty, name, local.ty)));
+                        }
+                        match binding.kind {
+                            BorrowKind::Shared => {
+                                self.instructions.push(Instruction::CopyReference {
+                                    source: source.id,
+                                    destination: local.id,
+                                    borrow: binding.borrow,
+                                })
+                            }
+                            BorrowKind::Mutable => {
+                                self.instructions.push(Instruction::MoveReference {
+                                    source: source.id,
+                                    destination: local.id,
+                                    borrow: binding.borrow,
+                                })
+                            }
+                        }
+                        self.reference_bindings.push(ReferenceBinding {
+                            local: local.id,
+                            ..binding
+                        });
+                    } else {
+                        let value = self.lower_expression(value)?;
+                        self.instructions.push(Instruction::StoreLocal {
+                            local: local.id,
+                            value: value.id,
+                        });
+                    }
+                } else {
+                    let value = self.lower_expression(value)?;
+                    self.instructions.push(Instruction::StoreLocal {
+                        local: local.id,
+                        value: value.id,
+                    });
+                }
             }
             Statement::Return(value) => {
                 let value = value
@@ -495,14 +1006,518 @@ impl<'a> FunctionLowerer<'a> {
             .iter()
             .map(|parameter| parameter.ty.clone())
             .collect();
-        Ok(Function {
+        let mut function = Function {
             name: self.source.name.clone(),
             parameters,
             returns: self.source.returns.clone(),
             locals: self.locals,
+            borrows: self.borrows,
+            reference_bindings: self.reference_bindings,
             blocks: self.blocks,
             entry: BlockId(0),
+        };
+        // Re-run after the first insertion so the forward active-loan dataflow
+        // observes path endings emitted in predecessor blocks. This prevents a
+        // stale pre-rewrite may-active set from inserting a duplicate end at a
+        // later join. The pass is idempotent once all path endings are present.
+        insert_non_lexical_end_borrows(&mut function);
+        infer_single_exit_borrow_regions(&mut function);
+        elaborate_simple_drops(&mut function);
+        Ok(function)
+    }
+}
+
+/// Insert `EndBorrow` at the final CFG point where a loan can still be used.
+///
+/// This is a backward may-liveness analysis over BorrowIds combined with a
+/// forward may-active analysis. Joins union predecessor facts, so a loan is
+/// retained whenever any reachable path can still use it. It deliberately
+/// handles loan identity rather than counting aliases globally.
+/// Refine provisional region endpoints when NLL proves one unique final
+/// EndBorrow block. Multiple path-specific end blocks retain the conservative
+/// provisional endpoint until edge-sensitive region sets are represented.
+fn infer_single_exit_borrow_regions(function: &mut Function) {
+    let mut endings = BTreeMap::<BorrowId, BTreeSet<BlockId>>::new();
+    for block in &function.blocks {
+        for instruction in &block.instructions {
+            if let Instruction::EndBorrow { borrow } = instruction {
+                endings.entry(*borrow).or_default().insert(block.id);
+            }
+        }
+    }
+    for record in &mut function.borrows {
+        if let Some(blocks) = endings.get(&record.id)
+            && blocks.len() == 1
+            && let Some(end) = blocks.first()
+        {
+            record.region.end = *end;
+        }
+    }
+}
+
+/// Insert path-sensitive drops for owned locals at every normal return.
+///
+/// The forward analysis tracks *definite* initialization. A local is dropped
+/// only when it is initialized on every path reaching that return. This avoids
+/// unconditional drops after conditional initialization or moves. Projected
+/// moves remain conservative: locals touched by a projected move are excluded
+/// until field-level drop glue and flags are available.
+fn elaborate_simple_drops(function: &mut Function) {
+    let droppable = function
+        .locals
+        .iter()
+        .filter(|local| local.ty.properties().needs_drop)
+        .map(|local| local.id)
+        .collect::<Vec<_>>();
+    if droppable.is_empty() || !function.blocks.iter().any(|b| b.id == function.entry) {
+        return;
+    }
+
+    let mut excluded = BTreeSet::new();
+    for block in &function.blocks {
+        for instruction in &block.instructions {
+            match instruction {
+                Instruction::MovePlace { place } | Instruction::DropPlace { place }
+                    if !place.projections.is_empty() =>
+                {
+                    excluded.insert(place.local);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let blocks = function
+        .blocks
+        .iter()
+        .map(|b| (b.id, b))
+        .collect::<BTreeMap<_, _>>();
+    let all_locals = function
+        .locals
+        .iter()
+        .map(|l| l.id)
+        .collect::<BTreeSet<_>>();
+    let mut initial = BTreeMap::new();
+    for local in &function.locals {
+        initial.insert(local.id, local.parameter_index.is_some());
+    }
+    let mut incoming = BTreeMap::from([(function.entry, initial)]);
+    let mut pending = vec![function.entry];
+    let mut iterations = 0usize;
+    let limit = blocks
+        .len()
+        .saturating_mul(all_locals.len().max(1))
+        .saturating_mul(8)
+        .max(32);
+
+    while let Some(id) = pending.pop() {
+        iterations += 1;
+        if iterations > limit {
+            break;
+        }
+        let Some(block) = blocks.get(&id) else {
+            continue;
+        };
+        let Some(mut state) = incoming.get(&id).cloned() else {
+            continue;
+        };
+        for instruction in &block.instructions {
+            match instruction {
+                Instruction::LoadLocal {
+                    local,
+                    access: LocalAccess::Move,
+                    ..
+                } => {
+                    state.insert(*local, false);
+                }
+                Instruction::StoreLocal { local, .. }
+                | Instruction::CreateReference {
+                    destination: local, ..
+                }
+                | Instruction::CopyReference {
+                    destination: local, ..
+                } => {
+                    state.insert(*local, true);
+                }
+                Instruction::MoveReference {
+                    source,
+                    destination,
+                    ..
+                } => {
+                    state.insert(*source, false);
+                    state.insert(*destination, true);
+                }
+                Instruction::UnbindReference { local, .. } | Instruction::DropLocal { local } => {
+                    state.insert(*local, false);
+                }
+                Instruction::StorePlace { place, .. } if place.projections.is_empty() => {
+                    state.insert(place.local, true);
+                }
+                Instruction::MovePlace { place } if place.projections.is_empty() => {
+                    state.insert(place.local, false);
+                }
+                _ => {}
+            }
+        }
+        let targets = match block.terminator {
+            Terminator::Jump(target) => vec![target],
+            Terminator::Branch {
+                then_block,
+                else_block,
+                ..
+            } => vec![then_block, else_block],
+            Terminator::Return(_) | Terminator::Unreachable => Vec::new(),
+        };
+        for target in targets {
+            if !blocks.contains_key(&target) {
+                continue;
+            }
+            let changed = if let Some(old) = incoming.get_mut(&target) {
+                let mut changed = false;
+                for local in &all_locals {
+                    let before = old.get(local).copied().unwrap_or(false);
+                    let after = before && state.get(local).copied().unwrap_or(false);
+                    if before != after {
+                        old.insert(*local, after);
+                        changed = true;
+                    }
+                }
+                changed
+            } else {
+                incoming.insert(target, state.clone());
+                true
+            };
+            if changed {
+                pending.push(target);
+            }
+        }
+    }
+
+    for block in &mut function.blocks {
+        if !matches!(block.terminator, Terminator::Return(_)) {
+            continue;
+        }
+        let Some(mut state) = incoming.get(&block.id).cloned() else {
+            continue;
+        };
+        // Compute the state at the end of this block, not only its entry.
+        for instruction in &block.instructions {
+            match instruction {
+                Instruction::LoadLocal {
+                    local,
+                    access: LocalAccess::Move,
+                    ..
+                } => {
+                    state.insert(*local, false);
+                }
+                Instruction::StoreLocal { local, .. }
+                | Instruction::CreateReference {
+                    destination: local, ..
+                }
+                | Instruction::CopyReference {
+                    destination: local, ..
+                } => {
+                    state.insert(*local, true);
+                }
+                Instruction::MoveReference {
+                    source,
+                    destination,
+                    ..
+                } => {
+                    state.insert(*source, false);
+                    state.insert(*destination, true);
+                }
+                Instruction::UnbindReference { local, .. } | Instruction::DropLocal { local } => {
+                    state.insert(*local, false);
+                }
+                Instruction::StorePlace { place, .. } if place.projections.is_empty() => {
+                    state.insert(place.local, true);
+                }
+                Instruction::MovePlace { place } if place.projections.is_empty() => {
+                    state.insert(place.local, false);
+                }
+                _ => {}
+            }
+        }
+        let already_dropped = block
+            .instructions
+            .iter()
+            .filter_map(|instruction| {
+                if let Instruction::DropLocal { local } = instruction {
+                    Some(*local)
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeSet<_>>();
+        let drops = droppable
+            .iter()
+            .rev()
+            .filter(|local| {
+                !excluded.contains(local)
+                    && !already_dropped.contains(local)
+                    && state.get(local).copied().unwrap_or(false)
+            })
+            .copied()
+            .map(|local| Instruction::DropLocal { local })
+            .collect::<Vec<_>>();
+        block.instructions.extend(drops);
+    }
+}
+
+fn borrow_depth(records: &[BorrowRecord], borrow: BorrowId) -> usize {
+    let mut depth = 0;
+    let mut current = records
+        .iter()
+        .find(|record| record.id == borrow)
+        .and_then(|record| record.parent);
+    while let Some(parent) = current {
+        depth += 1;
+        current = records
+            .iter()
+            .find(|record| record.id == parent)
+            .and_then(|record| record.parent);
+    }
+    depth
+}
+
+fn add_borrow_ancestors(records: &[BorrowRecord], borrow: BorrowId, live: &mut BTreeSet<BorrowId>) {
+    let mut current = records
+        .iter()
+        .find(|record| record.id == borrow)
+        .and_then(|record| record.parent);
+    while let Some(parent) = current {
+        if !live.insert(parent) {
+            break;
+        }
+        current = records
+            .iter()
+            .find(|record| record.id == parent)
+            .and_then(|record| record.parent);
+    }
+}
+
+fn insert_non_lexical_end_borrows(function: &mut Function) {
+    let block_ids = function
+        .blocks
+        .iter()
+        .map(|block| block.id)
+        .collect::<BTreeSet<_>>();
+    let successors = function
+        .blocks
+        .iter()
+        .map(|block| {
+            let targets = match block.terminator {
+                Terminator::Jump(target) => vec![target],
+                Terminator::Branch {
+                    then_block,
+                    else_block,
+                    ..
+                } => vec![then_block, else_block],
+                Terminator::Return(_) | Terminator::Unreachable => Vec::new(),
+            };
+            (
+                block.id,
+                targets
+                    .into_iter()
+                    .filter(|target| block_ids.contains(target))
+                    .collect::<Vec<_>>(),
+            )
         })
+        .collect::<BTreeMap<_, _>>();
+
+    let mut uses = BTreeMap::<BlockId, BTreeSet<BorrowId>>::new();
+    let mut defs = BTreeMap::<BlockId, BTreeSet<BorrowId>>::new();
+    for block in &function.blocks {
+        let mut block_uses = BTreeSet::new();
+        let mut block_defs = BTreeSet::new();
+        for instruction in &block.instructions {
+            match instruction {
+                Instruction::CreateReference { borrow, parent, .. } => {
+                    if let Some(parent) = parent {
+                        if !block_defs.contains(parent) {
+                            block_uses.insert(*parent);
+                        }
+                    }
+                    block_defs.insert(*borrow);
+                }
+                Instruction::BorrowLocal { borrow, .. } => {
+                    block_defs.insert(*borrow);
+                }
+                Instruction::BorrowUse { borrow }
+                | Instruction::ReferenceRead { borrow, .. }
+                | Instruction::DereferenceReference { borrow, .. }
+                | Instruction::CopyReference { borrow, .. }
+                | Instruction::MoveReference { borrow, .. } => {
+                    if !block_defs.contains(borrow) {
+                        block_uses.insert(*borrow);
+                    }
+                }
+                Instruction::EndBorrow { borrow } => {
+                    block_defs.insert(*borrow);
+                }
+                _ => {}
+            }
+        }
+        let mut expanded_uses = block_uses.clone();
+        for borrow in block_uses {
+            add_borrow_ancestors(&function.borrows, borrow, &mut expanded_uses);
+        }
+        uses.insert(block.id, expanded_uses);
+        defs.insert(block.id, block_defs);
+    }
+
+    let mut live_in = function
+        .blocks
+        .iter()
+        .map(|block| (block.id, BTreeSet::new()))
+        .collect::<BTreeMap<_, _>>();
+    let mut live_out = live_in.clone();
+    loop {
+        let mut changed = false;
+        for block in function.blocks.iter().rev() {
+            let out = successors
+                .get(&block.id)
+                .into_iter()
+                .flatten()
+                .flat_map(|successor| live_in.get(successor).into_iter().flatten().copied())
+                .collect::<BTreeSet<_>>();
+            let mut input = uses.get(&block.id).cloned().unwrap_or_default();
+            input.extend(out.difference(&defs[&block.id]).copied());
+            if live_out.get(&block.id) != Some(&out) {
+                live_out.insert(block.id, out);
+                changed = true;
+            }
+            if live_in.get(&block.id) != Some(&input) {
+                live_in.insert(block.id, input);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Forward may-active dataflow. Union at joins is intentionally conservative.
+    let mut active_in = function
+        .blocks
+        .iter()
+        .map(|block| (block.id, BTreeSet::new()))
+        .collect::<BTreeMap<_, _>>();
+    let mut active_out = active_in.clone();
+    if !block_ids.contains(&function.entry) {
+        return;
+    }
+    loop {
+        let mut changed = false;
+        for block in &function.blocks {
+            let mut incoming = BTreeSet::new();
+            if block.id != function.entry {
+                for (predecessor, targets) in &successors {
+                    if targets.contains(&block.id) {
+                        incoming.extend(active_out.get(predecessor).into_iter().flatten().copied());
+                    }
+                }
+            }
+            let mut outgoing = incoming.clone();
+            for instruction in &block.instructions {
+                match instruction {
+                    Instruction::CreateReference { borrow, .. }
+                    | Instruction::BorrowLocal { borrow, .. } => {
+                        outgoing.insert(*borrow);
+                    }
+                    Instruction::EndBorrow { borrow } => {
+                        outgoing.remove(borrow);
+                    }
+                    _ => {}
+                }
+            }
+            if active_in.get(&block.id) != Some(&incoming) {
+                active_in.insert(block.id, incoming);
+                changed = true;
+            }
+            if active_out.get(&block.id) != Some(&outgoing) {
+                active_out.insert(block.id, outgoing);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    for block in &mut function.blocks {
+        let mut live = live_out.get(&block.id).cloned().unwrap_or_default();
+        let mut live_after = vec![BTreeSet::new(); block.instructions.len()];
+        for (index, instruction) in block.instructions.iter().enumerate().rev() {
+            live_after[index] = live.clone();
+            match instruction {
+                Instruction::CreateReference { borrow, parent, .. } => {
+                    live.remove(borrow);
+                    if let Some(parent) = parent {
+                        live.insert(*parent);
+                    }
+                }
+                Instruction::BorrowLocal { borrow, .. } | Instruction::EndBorrow { borrow } => {
+                    live.remove(borrow);
+                }
+                Instruction::BorrowUse { borrow }
+                | Instruction::ReferenceRead { borrow, .. }
+                | Instruction::DereferenceReference { borrow, .. }
+                | Instruction::CopyReference { borrow, .. }
+                | Instruction::MoveReference { borrow, .. } => {
+                    live.insert(*borrow);
+                    add_borrow_ancestors(&function.borrows, *borrow, &mut live);
+                }
+                _ => {}
+            }
+        }
+
+        let mut active = active_in.get(&block.id).cloned().unwrap_or_default();
+        let mut rewritten = Vec::with_capacity(block.instructions.len() + active.len());
+        // If a predecessor brings in a loan that has no use on this path,
+        // end it at this block's entry rather than retaining it to scope exit.
+        let mut entry_endings = active
+            .iter()
+            .copied()
+            .filter(|borrow| {
+                !live_in
+                    .get(&block.id)
+                    .is_some_and(|set| set.contains(borrow))
+            })
+            .collect::<Vec<_>>();
+        entry_endings
+            .sort_by_key(|borrow| std::cmp::Reverse(borrow_depth(&function.borrows, *borrow)));
+        for borrow in entry_endings {
+            rewritten.push(Instruction::EndBorrow { borrow });
+            active.remove(&borrow);
+        }
+        for (index, instruction) in block.instructions.iter().cloned().enumerate() {
+            match &instruction {
+                Instruction::CreateReference { borrow, .. }
+                | Instruction::BorrowLocal { borrow, .. } => {
+                    active.insert(*borrow);
+                }
+                Instruction::EndBorrow { borrow } => {
+                    active.remove(borrow);
+                }
+                _ => {}
+            }
+            rewritten.push(instruction);
+            let after = &live_after[index];
+            let mut ending = active
+                .iter()
+                .filter(|borrow| !after.contains(borrow))
+                .copied()
+                .collect::<Vec<_>>();
+            ending
+                .sort_by_key(|borrow| std::cmp::Reverse(borrow_depth(&function.borrows, *borrow)));
+            for borrow in ending {
+                rewritten.push(Instruction::EndBorrow { borrow });
+                active.remove(&borrow);
+            }
+        }
+        block.instructions = rewritten;
     }
 }
 
@@ -604,6 +1619,445 @@ mod tests {
         )
         .expect("while loop should lower to a back-edge");
         assert!(mir.functions[0].blocks.len() >= 4);
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_source_shared_borrow_to_reference_mir() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    view: Borrow[int] = borrow(owner)\n    return 0\n",
+        )
+        .expect("a local shared borrow should lower to MIR");
+        let function = &mir.functions[0];
+        assert_eq!(function.borrows.len(), 1);
+        assert_eq!(function.reference_bindings.len(), 1);
+        assert!(
+            function.blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::CreateReference {
+                        borrow: BorrowId(0),
+                        kind: BorrowKind::Shared,
+                        place,
+                        ..
+                    } if place == &Place::local(LocalId(0))
+                ))
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_source_mutable_borrow_to_reference_mir() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    view: MutableBorrow[int] = borrow_mut(owner)\n    return 0\n",
+        )
+        .expect("a local mutable borrow should lower to MIR");
+        let function = &mir.functions[0];
+        assert_eq!(function.borrows.len(), 1);
+        assert_eq!(function.reference_bindings.len(), 1);
+        assert!(
+            function.blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::CreateReference {
+                        borrow: BorrowId(0),
+                        kind: BorrowKind::Mutable,
+                        ..
+                    }
+                ))
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_shared_reference_alias_as_identity_preserving_copy() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    first: Borrow[int] = borrow(owner)\n    second: Borrow[int] = first\n    return 0\n",
+        )
+        .expect("shared reference alias should lower");
+        let function = &mir.functions[0];
+        assert!(
+            function.blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::CopyReference {
+                        source: LocalId(1),
+                        destination: LocalId(2),
+                        borrow: BorrowId(0)
+                    }
+                ))
+        );
+    }
+
+    #[test]
+    fn lowers_reference_reassignment_and_ends_replaced_last_loan() {
+        let mir = lower(
+            "def main() -> int:\n    first_owner: int = 7\n    second_owner: int = 9\n    view: Borrow[int] = borrow(first_owner)\n    view = borrow(second_owner)\n    exclusive: MutableBorrow[int] = borrow_mut(first_owner)\n    return 0\n",
+        )
+        .expect("reference reassignment should lower with explicit old-loan end");
+        let function = &mir.functions[0];
+        assert_eq!(function.borrows.len(), 3);
+        assert!(function.blocks[0].instructions.iter().any(|instruction| {
+            matches!(
+                instruction,
+                Instruction::EndBorrow {
+                    borrow: BorrowId(0)
+                }
+            )
+        }));
+        assert!(function.blocks[0].instructions.iter().any(|instruction| {
+            matches!(
+                instruction,
+                Instruction::CreateReference {
+                    destination: LocalId(2),
+                    borrow: BorrowId(1),
+                    kind: BorrowKind::Shared,
+                    ..
+                }
+            )
+        }));
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn inserts_end_borrow_after_last_reference_use() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 1\n    view: Borrow[int] = borrow(owner)\n    print(view)\n    owner = 2\n    return 0\n",
+        )
+        .expect("a borrow should end after its final reference read");
+        let instructions = &mir.functions[0].blocks[0].instructions;
+        let read_index = instructions
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::ReferenceRead {
+                        borrow: BorrowId(0),
+                        ..
+                    }
+                )
+            })
+            .expect("reference read");
+        let call_index = instructions
+            .iter()
+            .position(|instruction| matches!(instruction, Instruction::Call { function, .. } if function == "print"))
+            .expect("print call consuming the reference");
+        let borrow_use_index = instructions[call_index + 1..]
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::BorrowUse {
+                        borrow: BorrowId(0)
+                    }
+                )
+            })
+            .map(|index| call_index + 1 + index)
+            .expect("loan use marker after call");
+        assert!(borrow_use_index > read_index);
+        assert!(matches!(
+            instructions.get(borrow_use_index + 1),
+            Some(Instruction::EndBorrow {
+                borrow: BorrowId(0)
+            })
+        ));
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn ends_loan_on_branch_path_without_future_reference_use() {
+        let mir = lower(
+            "def main(flag: bool) -> int:\n    owner: int = 1\n    view: Borrow[int] = borrow(owner)\n    if flag:\n        print(view)\n    owner = 2\n    return 0\n",
+        )
+        .expect("branch-specific final use should lower");
+        let function = &mir.functions[0];
+        let branch_end_count = function
+            .blocks
+            .iter()
+            .filter(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::EndBorrow {
+                            borrow: BorrowId(0)
+                        }
+                    )
+                })
+            })
+            .count();
+        assert!(
+            branch_end_count >= 2,
+            "expected path-specific loan endings in both branch paths"
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn ends_loop_carried_loan_after_loop_exit() {
+        let mir = lower(
+            "def main(flag: bool) -> int:\n    owner: int = 1\n    view: Borrow[int] = borrow(owner)\n    while flag:\n        print(view)\n        flag = False\n    owner = 2\n    return 0\n",
+        )
+        .expect("loop-carried borrow should end after the loop");
+        let function = &mir.functions[0];
+        let exit_has_end = function.blocks.iter().any(|block| {
+            block.instructions.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::EndBorrow {
+                        borrow: BorrowId(0)
+                    }
+                )
+            }) && matches!(
+                block.terminator,
+                Terminator::Jump(_) | Terminator::Return(_)
+            )
+        });
+        assert!(exit_has_end, "expected an EndBorrow on the post-loop path");
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_mutable_reference_alias_as_move() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    first: MutableBorrow[int] = borrow_mut(owner)\n    second: MutableBorrow[int] = first\n    return 0\n",
+        )
+        .expect("mutable reference alias should lower");
+        let function = &mir.functions[0];
+        assert!(
+            function.blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::MoveReference {
+                        source: LocalId(1),
+                        destination: LocalId(2),
+                        borrow: BorrowId(0)
+                    }
+                ))
+        );
+    }
+
+    #[test]
+    fn lowers_reference_read_with_explicit_loan_provenance() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    view: Borrow[int] = borrow(owner)\n    print(view)\n    return 0\n",
+        )
+        .expect("reference read should preserve its loan provenance");
+        assert!(
+            mir.functions[0].blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::ReferenceRead {
+                        local: LocalId(1),
+                        borrow: BorrowId(0),
+                        kind: BorrowKind::Shared,
+                        ..
+                    }
+                ))
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_direct_borrow_expression_as_borrowed_call_argument() {
+        let source = "def inspect(value: Borrow[int]) -> int:\n    return deref(value)\n\ndef main() -> int:\n    owner: int = 9\n    return inspect(borrow(owner))\n";
+        let mir = lower(source).expect("direct borrow call argument should lower");
+        let caller = mir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("main");
+        assert!(
+            caller.blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::BorrowUse {
+                        borrow: BorrowId(0)
+                    }
+                ))
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_call_with_borrowed_parameter_and_keeps_caller_loan_live() {
+        let source = "def inspect(value: Borrow[int]) -> int:\n    return deref(value)\n\ndef main() -> int:\n    owner: int = 9\n    view: Borrow[int] = borrow(owner)\n    return inspect(view)\n";
+        let mir = lower(source).expect("borrowed parameter call should lower");
+        let caller = mir
+            .functions
+            .iter()
+            .find(|function| function.name == "main")
+            .expect("main");
+        let call = caller.blocks[0].instructions.iter().position(|instruction| matches!(instruction, Instruction::Call { function, .. } if function == "inspect")).expect("borrowed call");
+        let use_after_call = caller.blocks[0]
+            .instructions
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::BorrowUse {
+                        borrow: BorrowId(0)
+                    }
+                )
+            })
+            .expect("call must retain caller loan");
+        assert!(use_after_call > call);
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn inserts_deterministic_drop_for_simple_owned_local() {
+        let mir = lower("def main() -> None:\n    value: str = \"owned\"\n    return\n")
+            .expect("simple owned local should lower");
+        let instructions = &mir.functions[0].blocks[0].instructions;
+        let store = instructions
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::StoreLocal {
+                        local: LocalId(0),
+                        ..
+                    }
+                )
+            })
+            .expect("local initialization");
+        let drop = instructions
+            .iter()
+            .position(|instruction| {
+                matches!(instruction, Instruction::DropLocal { local: LocalId(0) })
+            })
+            .expect("drop elaboration");
+        assert!(
+            drop > store,
+            "drop must happen after initialization and body use"
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn inserts_owned_local_drops_on_each_initialized_cfg_return() {
+        let mir = lower("def main(flag: bool) -> None:\n    value: str = \"owned\"\n    if flag:\n        return\n    return\n")
+            .expect("multi-block owned local should lower");
+        let returns = mir.functions[0]
+            .blocks
+            .iter()
+            .filter(|block| matches!(block.terminator, Terminator::Return(_)))
+            .collect::<Vec<_>>();
+        assert!(
+            returns.len() >= 2,
+            "fixture must contain early and final returns"
+        );
+        for block in returns {
+            assert!(
+                block.instructions.iter().any(|instruction| matches!(
+                    instruction,
+                    Instruction::DropLocal { local: LocalId(1) }
+                )),
+                "every initialized normal exit must destroy the owned local"
+            );
+        }
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_shared_reborrow_with_parent_provenance() {
+        let mir = lower("def main() -> int:\n    owner: int = 7\n    parent: MutableBorrow[int] = borrow_mut(owner)\n    child: Borrow[int] = borrow(parent)\n    return deref(child)\n")
+            .expect("shared reborrow from mutable parent should lower");
+        let function = &mir.functions[0];
+        assert!(
+            function
+                .borrows
+                .iter()
+                .any(|record| record.id == BorrowId(1) && record.parent == Some(BorrowId(0)))
+        );
+        let instructions = &function.blocks[0].instructions;
+        let child_end = instructions
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::EndBorrow {
+                        borrow: BorrowId(1)
+                    }
+                )
+            })
+            .expect("child loan must end");
+        let parent_end = instructions
+            .iter()
+            .position(|instruction| {
+                matches!(
+                    instruction,
+                    Instruction::EndBorrow {
+                        borrow: BorrowId(0)
+                    }
+                )
+            })
+            .expect("parent loan must end");
+        assert!(
+            child_end < parent_end,
+            "child must end before its parent resumes and ends"
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_dereference_with_referent_type_and_loan_provenance() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 42\n    view: Borrow[int] = borrow(owner)\n    return deref(view)\n",
+        )
+        .expect("dereference should preserve the originating loan");
+        assert!(
+            mir.functions[0].blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| {
+                    matches!(
+                        instruction,
+                        Instruction::DereferenceReference {
+                            local: LocalId(1),
+                            borrow: BorrowId(0),
+                            kind: BorrowKind::Shared,
+                            ty: Type::Int,
+                            ..
+                        }
+                    )
+                })
+        );
+        assert!(verify_module(&mir).is_ok());
+    }
+
+    #[test]
+    fn lowers_mutable_reference_read_with_explicit_loan_provenance() {
+        let mir = lower(
+            "def main() -> int:\n    owner: int = 7\n    view: MutableBorrow[int] = borrow_mut(owner)\n    print(view)\n    return 0\n",
+        )
+        .expect("mutable reference read should preserve its loan provenance");
+        assert!(
+            mir.functions[0].blocks[0]
+                .instructions
+                .iter()
+                .any(|instruction| matches!(
+                    instruction,
+                    Instruction::ReferenceRead {
+                        local: LocalId(1),
+                        borrow: BorrowId(0),
+                        kind: BorrowKind::Mutable,
+                        ..
+                    }
+                ))
+        );
         assert!(verify_module(&mir).is_ok());
     }
 

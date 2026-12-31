@@ -17,6 +17,145 @@ pub const HERTZ_RUNTIME_ABI_VERSION: u32 = 1;
 /// Zero is reserved as an invalid/null handle.
 pub type HzStringHandle = u64;
 
+/// Opaque generation-checked handle for an owned runtime value.
+pub type HzValueHandle = u64;
+
+#[derive(Default)]
+struct ValueTable {
+    slots: Vec<Option<Value>>,
+    generations: Vec<u32>,
+    free: Vec<u32>,
+}
+
+impl ValueTable {
+    fn insert(&mut self, value: Value) -> Result<HzValueHandle, RuntimeError> {
+        let index = if let Some(index) = self.free.pop() {
+            index
+        } else {
+            let index = u32::try_from(self.slots.len()).map_err(|_| RuntimeError::OverflowError)?;
+            self.slots.push(None);
+            self.generations.push(0);
+            index
+        };
+        let generation = self.generations[index as usize];
+        self.slots[index as usize] = Some(value);
+        Ok(pack_handle(index, generation))
+    }
+
+    fn get(&self, handle: HzValueHandle) -> Result<&Value, RuntimeError> {
+        let (index, generation) = unpack_handle(handle)?;
+        if self.generations.get(index) != Some(&generation) {
+            return Err(RuntimeError::ValueError(
+                "stale or invalid value handle".into(),
+            ));
+        }
+        self.slots
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| RuntimeError::ValueError("stale or invalid value handle".into()))
+    }
+
+    fn get_mut(&mut self, handle: HzValueHandle) -> Result<&mut Value, RuntimeError> {
+        let (index, generation) = unpack_handle(handle)?;
+        if self.generations.get(index) != Some(&generation) {
+            return Err(RuntimeError::ValueError(
+                "stale or invalid value handle".into(),
+            ));
+        }
+        self.slots
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .ok_or_else(|| RuntimeError::ValueError("stale or invalid value handle".into()))
+    }
+
+    fn remove(&mut self, handle: HzValueHandle) -> Result<Value, RuntimeError> {
+        let (index, generation) = unpack_handle(handle)?;
+        if self.generations.get(index) != Some(&generation) {
+            return Err(RuntimeError::ValueError(
+                "stale or invalid value handle".into(),
+            ));
+        }
+        let value = self
+            .slots
+            .get_mut(index)
+            .and_then(Option::take)
+            .ok_or_else(|| RuntimeError::ValueError("stale or invalid value handle".into()))?;
+        self.generations[index] = self.generations[index]
+            .checked_add(1)
+            .ok_or(RuntimeError::OverflowError)?;
+        self.free
+            .push(u32::try_from(index).map_err(|_| RuntimeError::OverflowError)?);
+        Ok(value)
+    }
+}
+
+fn value_table() -> &'static Mutex<ValueTable> {
+    static TABLE: OnceLock<Mutex<ValueTable>> = OnceLock::new();
+    TABLE.get_or_init(|| Mutex::new(ValueTable::default()))
+}
+
+/// Allocate an owned runtime value and return its opaque generation-checked handle.
+///
+/// # Errors
+/// Returns an error if the table is poisoned or cannot allocate another handle.
+pub fn value_new(value: Value) -> Result<HzValueHandle, RuntimeError> {
+    value_table()
+        .lock()
+        .map_err(|_| RuntimeError::ValueError("runtime value table is poisoned".into()))?
+        .insert(value)
+}
+
+/// Inspect an owned value through a shared borrow without cloning or consuming it.
+///
+/// # Errors
+/// Returns an error for a null, stale, destroyed or unknown handle.
+pub fn value_with<R>(
+    handle: HzValueHandle,
+    read: impl FnOnce(&Value) -> R,
+) -> Result<R, RuntimeError> {
+    let guard = value_table()
+        .lock()
+        .map_err(|_| RuntimeError::ValueError("runtime value table is poisoned".into()))?;
+    Ok(read(guard.get(handle)?))
+}
+
+/// Mutate an owned value through an exclusive borrow.
+///
+/// # Errors
+/// Returns an error for a null, stale, destroyed or unknown handle.
+pub fn value_with_mut<R>(
+    handle: HzValueHandle,
+    mutate: impl FnOnce(&mut Value) -> R,
+) -> Result<R, RuntimeError> {
+    let mut guard = value_table()
+        .lock()
+        .map_err(|_| RuntimeError::ValueError("runtime value table is poisoned".into()))?;
+    Ok(mutate(guard.get_mut(handle)?))
+}
+
+/// Transfer ownership of a value out of the handle table.
+///
+/// # Errors
+/// Returns an error for a null, stale, destroyed or unknown handle.
+pub fn value_take(handle: HzValueHandle) -> Result<Value, RuntimeError> {
+    value_table()
+        .lock()
+        .map_err(|_| RuntimeError::ValueError("runtime value table is poisoned".into()))?
+        .remove(handle)
+}
+
+/// Destroy an owned value handle exactly once.
+///
+/// # Errors
+/// Returns an error for a null, stale, destroyed or unknown handle.
+pub fn value_drop(handle: HzValueHandle) -> Result<(), RuntimeError> {
+    value_table()
+        .lock()
+        .map_err(|_| RuntimeError::ValueError("runtime value table is poisoned".into()))?
+        .remove(handle)?;
+    Ok(())
+}
+
 #[derive(Default)]
 struct StringTable {
     slots: Vec<Option<String>>,
@@ -204,5 +343,38 @@ mod tests {
         assert_eq!(string_len(handle), Ok(0));
         assert_eq!(string_with(handle, str::to_owned), Ok(String::new()));
         string_drop(handle).expect("drop empty");
+    }
+
+    #[test]
+    fn generic_value_handle_supports_shared_and_mutable_borrows() {
+        let handle = value_new(Value::List(vec![Value::Int(1)])).expect("value handle");
+        assert_eq!(value_with(handle, Value::type_name), Ok("list"));
+        value_with_mut(handle, |value| {
+            value.as_list_mut().expect("list").push(Value::Int(2));
+        })
+        .expect("mutable access");
+        assert_eq!(
+            value_with(handle, |value| value.as_list().expect("list").len()),
+            Ok(2)
+        );
+        assert_eq!(
+            value_take(handle),
+            Ok(Value::List(vec![Value::Int(1), Value::Int(2)]))
+        );
+        assert!(
+            value_with(handle, Value::type_name).is_err(),
+            "taken handle must be stale"
+        );
+    }
+
+    #[test]
+    fn generic_value_handle_rejects_double_drop_and_reuse_of_stale_handle() {
+        let first = value_new(Value::Str("owned".into())).expect("first handle");
+        value_drop(first).expect("first drop");
+        assert!(value_drop(first).is_err(), "double drop must fail");
+        let second = value_new(Value::Int(7)).expect("second handle");
+        assert_ne!(first, second);
+        assert!(value_with(first, Value::type_name).is_err());
+        value_drop(second).expect("second drop");
     }
 }

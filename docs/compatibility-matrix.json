@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "0.0.5-dev",
+  "release": "0.0.6-dev",
   "status": "experimental-prototype",
   "source": {
     "canonical_extension": ".hz",

@@ -6,7 +6,7 @@
 
 use crate::{Diagnostic, Expression, Function, Module, Statement};
 use hertz_types::Type;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum State {
@@ -20,23 +20,41 @@ struct Binding {
     state: State,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum LoanKind {
+    Shared,
+    Mutable,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Loan {
+    owner: String,
+    reference: String,
+    kind: LoanKind,
+}
+
 #[derive(Clone, Debug, Default)]
 struct Environment {
     scopes: Vec<BTreeMap<String, Binding>>,
+    loans: Vec<Loan>,
 }
 
 impl Environment {
     fn new() -> Self {
         Self {
             scopes: vec![BTreeMap::new()],
+            loans: Vec::new(),
         }
     }
     fn push_scope(&mut self) {
         self.scopes.push(BTreeMap::new());
     }
     fn pop_scope(&mut self) {
-        if self.scopes.len() > 1 {
-            self.scopes.pop();
+        if self.scopes.len() > 1
+            && let Some(scope) = self.scopes.pop()
+        {
+            self.loans
+                .retain(|loan| !scope.contains_key(&loan.reference));
         }
     }
     fn insert(&mut self, name: String, binding: Binding) {
@@ -58,6 +76,15 @@ impl Environment {
         left_returns: bool,
         right_returns: bool,
     ) {
+        self.loans = match (left_returns, right_returns) {
+            (true, false) => right.loans.clone(),
+            (false, true) => left.loans.clone(),
+            _ => left.loans.iter().chain(&right.loans).cloned().collect(),
+        };
+        self.loans.sort_by(|a, b| {
+            (&a.owner, &a.reference, a.kind).cmp(&(&b.owner, &b.reference, b.kind))
+        });
+        self.loans.dedup();
         for (scope_index, scope) in self.scopes.iter_mut().enumerate() {
             for (name, binding) in scope {
                 let left_state = left
@@ -85,9 +112,14 @@ impl Environment {
 
 fn is_copy(ty: &Type) -> bool {
     match ty {
-        Type::None | Type::Bool | Type::Int | Type::Float | Type::Function { .. } | Type::Error => {
-            true
-        }
+        Type::None
+        | Type::Bool
+        | Type::Int
+        | Type::Float
+        | Type::Function { .. }
+        | Type::Error
+        | Type::Borrow(_)
+        | Type::MutableBorrow(_) => true,
         Type::Tuple(items) | Type::Union(items) => items.iter().all(is_copy),
         Type::Optional(inner) => is_copy(inner),
         Type::Str
@@ -98,6 +130,70 @@ fn is_copy(ty: &Type) -> bool {
         | Type::Named(_)
         | Type::Object
         | Type::Any => false,
+    }
+}
+
+fn collect_expression_names(expression: &Expression, names: &mut BTreeSet<String>) {
+    match expression {
+        Expression::Name(name) | Expression::Borrow { name, .. } => {
+            names.insert(name.clone());
+        }
+        Expression::Dereference(value) | Expression::Unary { value, .. } => {
+            collect_expression_names(value, names);
+        }
+        Expression::Binary { left, right, .. } | Expression::Compare { left, right, .. } => {
+            collect_expression_names(left, names);
+            collect_expression_names(right, names);
+        }
+        Expression::Boolean { values, .. } => {
+            for value in values {
+                collect_expression_names(value, names);
+            }
+        }
+        Expression::Call { arguments, .. } => {
+            for value in arguments {
+                collect_expression_names(value, names);
+            }
+        }
+        Expression::None
+        | Expression::Bool(_)
+        | Expression::Int(_)
+        | Expression::Float(_)
+        | Expression::Str(_) => {}
+    }
+}
+
+fn collect_statement_names(statement: &Statement, names: &mut BTreeSet<String>) {
+    match statement {
+        Statement::Let { value, .. } | Statement::Expression(value) => {
+            collect_expression_names(value, names);
+        }
+        Statement::Assign { name, value } => {
+            names.insert(name.clone());
+            collect_expression_names(value, names);
+        }
+        Statement::Return(value) => {
+            if let Some(value) = value {
+                collect_expression_names(value, names);
+            }
+        }
+        Statement::If {
+            condition,
+            then_body,
+            else_body,
+        } => {
+            collect_expression_names(condition, names);
+            for statement in then_body.iter().chain(else_body) {
+                collect_statement_names(statement, names);
+            }
+        }
+        Statement::While { condition, body } => {
+            collect_expression_names(condition, names);
+            for statement in body {
+                collect_statement_names(statement, names);
+            }
+        }
+        Statement::Pass => {}
     }
 }
 
@@ -117,6 +213,29 @@ impl Checker<'_> {
     }
 
     fn read_name(&mut self, name: &str, env: &mut Environment, consume: bool) -> Type {
+        let is_copy_type = env
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name))
+            .is_some_and(|binding| binding.ty.is_copy());
+        let shared = env
+            .loans
+            .iter()
+            .any(|loan| loan.owner == name && loan.kind == LoanKind::Shared);
+        let mutable = env
+            .loans
+            .iter()
+            .any(|loan| loan.owner == name && loan.kind == LoanKind::Mutable);
+        if consume && !is_copy_type && shared {
+            self.error(
+                "HRT2212",
+                format!("cannot move owner '{name}' while an active shared reference loan exists"),
+            );
+        }
+        if mutable {
+            self.error("HRT2213", format!("cannot access owner '{name}' directly while an active mutable reference loan exists"));
+        }
         let Some(binding) = env.get_mut(name) else {
             return Type::Error;
         };
@@ -124,7 +243,7 @@ impl Checker<'_> {
             self.error("HRT2201", format!("use of moved value '{name}'; the value was moved and has not been reinitialized"));
             return binding.ty.clone();
         }
-        if consume && !is_copy(&binding.ty) {
+        if consume && !is_copy(&binding.ty) && !shared && !mutable {
             binding.state = State::Moved;
         }
         binding.ty.clone()
@@ -161,6 +280,10 @@ impl Checker<'_> {
                     self.expression(argument, env, !borrows_arguments);
                 }
             }
+            Expression::Borrow { name, .. } => {
+                self.read_name(name, env, false);
+            }
+            Expression::Dereference(reference) => self.expression(reference, env, false),
             Expression::None
             | Expression::Bool(_)
             | Expression::Int(_)
@@ -169,17 +292,73 @@ impl Checker<'_> {
         }
     }
 
+    fn create_loan(&mut self, reference: &str, owner: &str, mutable: bool, env: &mut Environment) {
+        let kind = if mutable {
+            LoanKind::Mutable
+        } else {
+            LoanKind::Shared
+        };
+        let conflict = env
+            .loans
+            .iter()
+            .any(|loan| loan.owner == owner && (mutable || loan.kind == LoanKind::Mutable));
+        if conflict {
+            self.error("HRT2210", format!("cannot create {kind:?} reference '{reference}' to '{owner}' while an incompatible reference loan exists"));
+            return;
+        }
+        env.loans.retain(|loan| loan.reference != reference);
+        env.loans.push(Loan {
+            owner: owner.to_owned(),
+            reference: reference.to_owned(),
+            kind,
+        });
+    }
+
+    fn release_reference(reference: &str, env: &mut Environment) {
+        env.loans.retain(|loan| loan.reference != reference);
+    }
+
+    fn transfer_reference(value: &Expression, destination: &str, env: &mut Environment) {
+        let Expression::Name(source) = value else {
+            return;
+        };
+        if let Some(mut loan) = env
+            .loans
+            .iter()
+            .find(|loan| loan.reference == *source)
+            .cloned()
+        {
+            if loan.kind == LoanKind::Mutable {
+                env.loans.retain(|candidate| candidate.reference != *source);
+                destination.clone_into(&mut loan.reference);
+                env.loans.push(loan);
+                if let Some(binding) = env.get_mut(source) {
+                    binding.state = State::Moved;
+                }
+            } else {
+                destination.clone_into(&mut loan.reference);
+                env.loans.push(loan);
+            }
+        }
+    }
+
     fn block(&mut self, body: &[Statement], env: &mut Environment) -> bool {
         let mut returns = false;
-        for statement in body {
+        for (index, statement) in body.iter().enumerate() {
             if returns {
                 break;
             }
             returns = self.statement(statement, env);
+            let mut future = BTreeSet::new();
+            for statement in &body[index + 1..] {
+                collect_statement_names(statement, &mut future);
+            }
+            env.loans.retain(|loan| future.contains(&loan.reference));
         }
         returns
     }
 
+    #[allow(clippy::too_many_lines)]
     fn statement(&mut self, statement: &Statement, env: &mut Environment) -> bool {
         match statement {
             Statement::Let {
@@ -187,7 +366,17 @@ impl Checker<'_> {
                 annotation,
                 value,
             } => {
-                self.expression(value, env, true);
+                if let Expression::Borrow {
+                    name: owner,
+                    mutable,
+                } = value
+                {
+                    self.read_name(owner, env, false);
+                    self.create_loan(name, owner, *mutable, env);
+                } else {
+                    self.expression(value, env, true);
+                    Self::transfer_reference(value, name, env);
+                }
                 env.insert(
                     name.clone(),
                     Binding {
@@ -198,7 +387,27 @@ impl Checker<'_> {
                 false
             }
             Statement::Assign { name, value } => {
-                self.expression(value, env, true);
+                if env.loans.iter().any(|loan| loan.owner == *name) {
+                    self.error(
+                        "HRT2211",
+                        format!(
+                            "cannot assign to owner '{name}' while an active reference loan exists"
+                        ),
+                    );
+                }
+                if let Expression::Borrow {
+                    name: owner,
+                    mutable,
+                } = value
+                {
+                    self.read_name(owner, env, false);
+                    Self::release_reference(name, env);
+                    self.create_loan(name, owner, *mutable, env);
+                } else {
+                    self.expression(value, env, true);
+                    Self::release_reference(name, env);
+                    Self::transfer_reference(value, name, env);
+                }
                 if let Some(binding) = env.get_mut(name) {
                     binding.state = State::Available;
                 }
