@@ -1,26 +1,47 @@
 # Contributing to Hertz
 
-Hertz is an experimental language specification and prototype. Contributions should prioritize precise semantics, independent-runtime constraints, static diagnostics, memory safety and reproducible evidence.
+Hertz is an experimental native compiler project. Hertz source uses a deliberately selected Python-style syntax profile; the compiler and runtime are implemented in Rust. Read the [Contributor Guide](docs/CONTRIBUTOR_GUIDE.md), [compatibility matrix](docs/compatibility-matrix.json), [RFC policy](docs/rfcs/README.md) and [security policy](SECURITY.md) before starting.
 
-## Before contributing
+## Choose a contribution track
 
-- Read the product vision and relevant documents under docs/.
-- Check the decision log for accepted constraints and open decisions.
-- Search existing issues before proposing duplicate work.
+- **Compiler / Rust:** lexer, parser, semantic analysis, HIR/MIR, verifier, Cranelift backend and CLI.
+- **Testing:** parser fixtures, diagnostics, integration tests, regression tests and platform validation.
+- **Documentation:** installation, examples, architecture and accurate implementation boundaries.
+- **Tooling / CI:** development environments, setup scripts, validation, release automation and security.
 
-## Proposal requirements
+## First contribution
 
-Describe the problem, motivation, examples, expected behavior, alternatives, Python compatibility impact, compiler/runtime implications, security and memory-safety implications, and testable acceptance criteria.
+1. Search open issues and pull requests for duplicate work.
+2. Select a bounded issue and confirm scope/assignment with maintainers.
+3. Create a focused branch from the current default branch.
+4. Implement the smallest change with tests for positive, negative, boundary and regression behavior.
+5. Run `./scripts/dev-setup.sh` once, then `./scripts/validate.sh`.
+6. Update documentation and compatibility records only when behavior is verified.
+7. Open a pull request using the repository template and explain compatibility, validation and platform assumptions.
 
-## Code contributions
+## Engineering requirements
 
-- Keep changes focused and add tests for success and failure paths.
-- Do not claim package compatibility without reproducible evidence.
-- Do not claim performance improvements without benchmark methodology and results.
-- Never introduce a CPython runtime dependency or fallback.
-- Do not load CPython extension modules as Hertz native extensions.
-- Document platform and ABI limitations.
+- Preserve Python-style Hertz source. Do not add custom `fn`, `let`, brace-delimited blocks, `struct`, `trait` or `impl` source syntax.
+- Do not add CPython runtime/parser fallbacks or C-source generation.
+- Reject unsupported constructs; never silently miscompile or fall back to Python.
+- Parser acceptance does not imply semantic validity or executable support.
+- Document unsafe code, native ABI, memory ownership and platform assumptions.
+- Keep task status, compatibility matrices and documentation consistent with verified behavior.
 
-## Current status
+## RFC gate
 
-The repository contains research documents and an early historical interpreter prototype plus a Rust status CLI scaffold. A production compiler/runtime has not been implemented.
+An accepted RFC is required before implementation changes to source syntax, semantics, type-system rules, runtime ABI, package format or public standard-library APIs.
+
+## Validation
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features
+```
+
+Run platform-specific build and native execution tests for every target affected. A cross-target type check is not a substitute for the corresponding hosted CI job.
+
+## Community and security
+
+Use GitHub issues and pull requests as the source of truth. Confirm GitHub Discussions and organization-wide community channels in organization settings before claiming they are enabled. Report vulnerabilities privately using [SECURITY.md](SECURITY.md).

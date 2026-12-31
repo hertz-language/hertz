@@ -1,0 +1,377 @@
+{
+  "schema_version": 1,
+  "release": "0.0.6-dev",
+  "status": "experimental-prototype",
+  "source": {
+    "canonical_extension": ".hz",
+    "accepted_extensions": [
+      ".hz",
+      ".py"
+    ],
+    "grammar_reference": "Hertz Python-style syntax profile (selected constructs; Python 3.14 used as reference baseline)",
+    "parser": "Hertz-owned Rust lexer/parser/AST (selected syntax profile)",
+    "parser_mode": "module",
+    "grammar_conformance": "selected-profile-in-progress",
+    "hertz_owned_parser": true
+  },
+  "toolchain": {
+    "python_required": false,
+    "cpython_required": false,
+    "c_source_generated": false,
+    "c_compiler_required": false,
+    "backend": "Cranelift",
+    "object_format": {
+      "linux-x86_64": "ELF",
+      "windows-x86_64": "COFF",
+      "linux-x86_64-musl": "ELF"
+    },
+    "linkers": {
+      "linux-x86_64": "GNU ld + glibc startup objects",
+      "windows-x86_64": "MSVC link.exe + Windows SDK kernel32.lib",
+      "linux-x86_64-musl": "Static musl CLI artifact; generated native linking on musl hosts is not yet supported"
+    }
+  },
+  "features": [
+    {
+      "feature": "module grammar parsing",
+      "parsed": "partial-hertz-profile",
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Hertz-owned Rust lexer/parser/AST; selected-profile fixtures; not full Python grammar.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "annotated scalar functions",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Same-module functions with supported int/bool signatures.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "int",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Signed 64-bit two's-complement wrapping arithmetic; not Python arbitrary precision.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "bool",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict boolean values; no Python truthiness.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "local variables and assignment",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Annotated scalar locals and assignment.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "direct function calls",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Direct calls to functions declared in the same module; positional arguments.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "integer arithmetic",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Addition, subtraction, multiplication. Division and modulo are not lowered.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "scalar comparisons",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Supported compatible scalar comparisons produce bool.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "if/else",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict bool conditions.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "while",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Strict bool conditions.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "main entrypoint",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "main() -> int, no parameters; result becomes process exit code. Uses host process startup/exit APIs; this is not a general Hertz runtime.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "float",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "IEEE-754 binary64 values use the native F64 ABI; literals, local slots, direct-call parameters/returns, add/subtract/multiply/divide, unary negation and ordered comparisons are implemented. NaN follows IEEE unordered comparison behavior. Integer true/floor division remains unsupported in native codegen.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "str/bytes",
+      "parsed": true,
+      "type_checked": "type-algebra-only",
+      "lowered": false,
+      "notes": "No native string/bytes representation.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "collections",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "classes/objects",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Class declaration and nominal annotation checks are partial; instance construction, field access, object layout, dispatch and native execution are not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "imports/modules",
+      "parsed": true,
+      "type_checked": "module-graph/export validation only",
+      "lowered": false,
+      "notes": "A deterministic module graph resolver and export validation exist; imported symbols are not integrated into importing-module semantic scope and native multi-object linking is not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "exceptions",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not executable.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "async/generators/comprehensions",
+      "parsed": true,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not executable.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "standard library",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "No Hertz standard library in this release.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "package manager",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "formatter/linter/test runner/LSP",
+      "parsed": false,
+      "type_checked": false,
+      "lowered": false,
+      "notes": "Not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "strict static typing and local scalar inference",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": true,
+      "notes": "Function parameters and returns require explicit annotations. Supported local scalar initializers infer a fixed type; incompatible reassignment is rejected. This is a limited subset, not general inference.",
+      "native_execution": true,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "explicit Any escape hatch",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": false,
+      "notes": "Any is explicit, never inferred, and permissive in the static type checker. Ownership rules still apply. Native dynamic representation and code generation are not implemented; backend rejects Any.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    },
+    {
+      "feature": "object safe top type",
+      "parsed": true,
+      "type_checked": true,
+      "lowered": false,
+      "notes": "object accepts statically known values but does not disable static checking. Type narrowing and native object representation are not implemented.",
+      "native_execution": false,
+      "runtime_services": false,
+      "standard_library_supported": false
+    }
+  ],
+  "targets": [
+    {
+      "target": "x86_64-unknown-linux-gnu",
+      "linker": "GNU ld",
+      "prerequisites": [
+        "binutils",
+        "glibc development startup objects"
+      ],
+      "ci_status": "local-release-build-and-smoke-passed-hosted-v0.0.5-pending"
+    },
+    {
+      "target": "x86_64-unknown-linux-musl",
+      "linker": "musl static Rust target for hz CLI; generated native linker unsupported",
+      "prerequisites": [
+        "musl-tools for release artifact build"
+      ],
+      "ci_status": "cross-target-check-passed-hosted-release-build-pending"
+    },
+    {
+      "target": "x86_64-pc-windows-msvc",
+      "linker": "MSVC link.exe",
+      "prerequisites": [
+        "Visual Studio Build Tools",
+        "Windows SDK",
+        "kernel32.lib"
+      ],
+      "ci_status": "cross-target-check-passed-hosted-windows-run-pending"
+    }
+  ],
+  "runtime": {
+    "general_purpose_hertz_runtime": false,
+    "native_process_entrypoint": "platform startup and exit APIs only",
+    "standard_library": false,
+    "notes": "The v0.0.6 native executable subset runs as a host process; no general-purpose Hertz runtime or Hertz-source standard-library services are implemented in this release."
+  },
+  "capability_vocabulary": {
+    "parsed": "Source form is accepted by the Hertz-owned parser for the selected, versioned syntax profile.",
+    "type_checked": "Static semantics accept the construct and establish its Hertz types/constraints.",
+    "lowered": "Typed construct is represented in verified compiler IR and accepted by backend lowering.",
+    "native_executable": "A declared target emits and executes a native artifact for the construct.",
+    "runtime_supported": "Hertz runtime provides required value, memory, error, I/O or scheduling behavior.",
+    "standard_library_supported": "Named API is implemented, documented and passes module conformance tests.",
+    "rule": "A stage never implies a later stage; parser acceptance is not runtime or library compatibility."
+  },
+  "compatibility_dimensions": [
+    "syntax_profile",
+    "static_semantics",
+    "runtime_semantics",
+    "standard_library_and_packages"
+  ],
+  "semantic_deviations": [
+    {
+      "id": "HZ-COMPAT-001",
+      "release": "0.0.3",
+      "feature": "int",
+      "behavior": "signed 64-bit two's-complement wrapping arithmetic",
+      "python_behavior": "arbitrary-precision integers",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-002",
+      "release": "0.0.3",
+      "feature": "bool conditions",
+      "behavior": "strict bool conditions",
+      "python_behavior": "truthiness of arbitrary objects",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-003",
+      "release": "0.0.3",
+      "feature": "native entrypoint",
+      "behavior": "main() -> int with no parameters; return value is process exit code",
+      "python_behavior": "Python module/script execution model",
+      "status": "intentional-experimental-deviation"
+    },
+    {
+      "id": "HZ-COMPAT-004",
+      "release": "0.0.3",
+      "feature": "executable language subset",
+      "behavior": "annotated scalar subset only; unsupported constructs rejected",
+      "python_behavior": "dynamic general-purpose language semantics",
+      "status": "intentional-experimental-deviation"
+    }
+  ],
+  "evolution_policy": {
+    "policy_document": "22-language-compatibility-and-evolution.md",
+    "grammar_update_requires": "reviewed proposal, versioned valid/invalid differential corpus, documented changes, regression tests and release notes",
+    "language_change_requires_rfc": true,
+    "cpython_fallback_permitted": false,
+    "custom_non_python_syntax_permitted": false
+  },
+  "type_policy": {
+    "default": "strict-static",
+    "function_parameters": "explicit-annotations-required",
+    "function_returns": "explicit-annotations-required",
+    "local_variables": "infer-when-unambiguous-otherwise-require-annotation",
+    "dynamic_escape_hatch": "Any",
+    "Any_inferred": false,
+    "object_is_dynamic": false,
+    "ownership_applies_to_Any": true
+  }
+}

@@ -1,63 +1,43 @@
-# 02 — Language specification (proposal)
+# 02 — Hertz language specification
 
-**Status:** Draft. Syntax and semantics below require prototypes and review.
+**Status:** Python-syntax direction accepted. v0.0.3 defines an experimental, strictly typed executable subset; broader language semantics are future work.
 
-## Source files
-- Hertz source extension: .hz (proposed).
-- Python source remains .py.
-- Python files must not be silently reinterpreted as Hertz.
+## Normative syntax direction
 
-## Design direction
-Hertz should feel familiar to Python developers. Prefer indentation-based blocks, Python-like declarations, imports, control flow, functions, classes, exceptions and async syntax. Do not claim full Python syntax compatibility until a grammar and conformance suite prove it.
+- Canonical Hertz source uses `.hz` files.
+- Source syntax follows a versioned Hertz language profile built from selected Python-style constructs. Hertz does not target all Python grammar productions or Python runtime compatibility. The public parser uses the Hertz-owned Rust lexer, AST and parser for the selected syntax profile.
+- `.py` is accepted as an input/migration extension, not as a promise of arbitrary Python compatibility.
+- Hertz uses Python syntax forms such as `def`, `return`, `if`, `while`, annotations, and indentation. Proprietary `fn`, `let`, `struct`, `trait`, or `impl` syntax is not part of the source language.
+- Parser acceptance, type checking, native lowering, runtime behavior, standard-library support and package compatibility are separate capabilities.
+- Unsupported constructs must produce diagnostics. They must never silently become dynamic values or execute through Python/CPython fallback.
 
-## Illustrative syntax
+## v0.0.3 executable contract
 
-```python
-from math import sqrt
+The current executable subset is documented precisely in `18-v0.0.3-subset-semantics.md` and `19-v0.0.3-release-scope.md`. It includes annotated scalar functions, `int`/`bool` locals and assignments, direct same-module calls, integer addition/subtraction/multiplication, supported scalar comparisons, `if`/`else`, `while`, and returns. Executables require `main() -> int` with no parameters.
 
-def distance(x1: f64, y1: f64, x2: f64, y2: f64) -> f64:
-    dx: f64 = x2 - x1
-    dy: f64 = y2 - y1
-    return sqrt(dx * dx + dy * dy)
+## Static type policy
 
-def main() -> None:
-    print(distance(0.0, 0.0, 3.0, 4.0))
-```
+Hertz is strictly statically checked by default. Function parameters and return types require explicit annotations. Local variables may infer a type from an unambiguous supported initializer. Any is the explicit dynamic escape hatch and is never inferred; unresolved types remain errors. object is not dynamic and requires supported narrowing. Ownership rules still apply to Any. The current native backend rejects Any because its dynamic representation is not implemented.
 
-This is illustrative syntax, not a claim that the current repository compiles it.
+Python int is arbitrary precision. Hertz v0.0.3 int is signed 64-bit two's-complement with wrapping arithmetic; it is not semantically interchangeable with Python int. See the subset semantics document.
 
-## Proposed core features
-- Functions, variables, branches and loops.
-- Modules and package imports.
-- Classes and methods.
-- Exceptions with Python-inspired semantics.
-- Async functions and await.
-- Generics, unions, protocols and type aliases.
-- Fixed-width numeric primitives alongside Python-compatible arbitrary-precision int.
-- Explicit interop types for Python values.
-- Deterministic diagnostics with source spans.
+## Compilation and implementation boundary
 
-## Compatibility rules to decide
-A Python-like surface syntax does not automatically imply identical Python semantics. The specification must explicitly decide behavior for:
-- Evaluation order and truthiness.
-- Integer overflow and conversions.
-- Equality, identity and hashing.
-- Operator overloading.
-- Descriptors and properties.
-- Class creation, inheritance and metaclasses.
-- Iteration and generators.
-- Exceptions and traceback behavior.
-- Imports and module initialization.
-- Reflection and dynamic attribute access.
-- Numeric precision and floating-point behavior.
+Hertz compilation transforms accepted source into a native executable through parsing, semantic analysis, verified intermediate representations, native code generation and platform linking. This is a conceptual language-toolchain boundary, not a commitment to a specific compiler backend, object format, linker or host ABI.
 
-## Native compilation model
-The compiler should reject statically invalid Hertz constructs before code generation. It may generate calls into the Python runtime at explicit dynamic boundaries. Native code must not assume a Python object has a primitive representation unless a valid type proof and guard exist.
+Backend, linker and platform implementation choices belong in the compiler architecture documentation and the release-specific compatibility matrix, not in the language specification. Generated Hertz programs must not embed, link, bundle, invoke or fall back to CPython. The native compilation path must not silently delegate Hertz source execution to another language runtime.
 
-## Open questions
-1. Is Hertz a strict typed subset of Python syntax or an independent Python-inspired language?
-2. Which constructs can appear in Hertz files but remain dynamically typed?
-3. Are implicit numeric conversions allowed?
-4. What is the ownership/lifetime model for native values and Python references?
-5. How are Python exceptions represented across native boundaries?
-6. How are Python packages' type stubs selected and validated?
+## Runtime boundary
+
+v0.0.3 does not contain a general-purpose Hertz runtime or standard library. The current executable subset uses platform process startup and exit facilities. Strings, collections, heap allocation, exceptions, object behavior, I/O, modules, concurrency, and other runtime services are deferred.
+
+## Compatibility policy
+
+The machine-readable capability record is `compatibility-matrix.json`; the human-readable view is `COMPATIBILITY-MATRIX.md`. No unqualified “Python-compatible” or “full Python 3.14 support” claim is permitted. Hertz supports a selected Python-style syntax profile, not all Python syntax. The public parser and semantic lowering use the Hertz-owned Rust lexer, parser and AST.
+
+
+## Versioned compatibility and evolution policy
+
+See `22-language-compatibility-and-evolution.md` for the normative capability vocabulary, grammar-version policy, known v0.0.3 semantic deviations, compatibility dimensions, and change-control rules. The machine-readable compatibility matrix carries these classifications for tooling. The current release remains explicitly experimental; the public frontend is Hertz-owned, but the selected syntax profile does not imply full Python conformance.
+
+The selected Python-style syntax profile and its parser/type-checker/backend status are defined in [40-hertz-syntax-profile.md](40-hertz-syntax-profile.md).

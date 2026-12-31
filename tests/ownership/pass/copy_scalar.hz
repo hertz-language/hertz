@@ -1,0 +1,4 @@
+def main() -> int:
+    first: int = 10
+    second: int = first
+    return first + second

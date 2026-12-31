@@ -1,0 +1,7 @@
+def add(left: int, right: int) -> int:
+    return left + right
+
+
+def main() -> int:
+    answer: int = add(19, 23)
+    return answer
