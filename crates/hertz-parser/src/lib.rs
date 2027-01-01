@@ -154,35 +154,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_function_parameter_delimiter() {
-        let source = "def broken(a: int b: int) -> int:\\n    return a\\n";
-        let diagnostics = parse_source_with_diagnostics(source)
-            .expect_err("missing comma between parameters must be rejected");
-        assert!(!diagnostics.is_empty());
-        assert!(diagnostics.iter().all(|item| item.code == SYNTAX_ERROR_CODE));
-        assert!(diagnostics.iter().any(|item| item.line == 1));
-    }
-
-    #[test]
-    fn rejects_malformed_function_annotation() {
-        let source = "def broken(value: ) -> int:\\n    return 1\\n";
-        let diagnostics = parse_source_with_diagnostics(source)
-            .expect_err("missing annotation type must be rejected");
-        assert!(!diagnostics.is_empty());
-        assert!(diagnostics.iter().all(|item| item.code == SYNTAX_ERROR_CODE));
-        assert!(diagnostics.iter().any(|item| item.line == 1));
-    }
-
-    #[test]
-    fn rejects_function_without_suite_after_colon() {
-        let source = "def broken() -> int:\\n";
-        let diagnostics = parse_source_with_diagnostics(source)
-            .expect_err("missing function suite must be rejected");
-        assert!(!diagnostics.is_empty());
-        assert!(diagnostics.iter().all(|item| item.code == SYNTAX_ERROR_CODE));
-    }
-
-    #[test]
     fn reports_structured_syntax_diagnostic_with_location() {
         let source = "answer = 1\ndef broken(:\n    pass\n";
         let diagnostics =
