@@ -29,14 +29,14 @@ Run every unit and integration test in one workspace crate:
 cargo test -p hertz-parser
 ```
 
-Run a single named integration test. Replace `parser_rejects_malformed_parameters` with the exact Rust test function name:
+Run one named integration test (the test target is the file name under the crate's `tests/` directory):
 ```sh
-cargo test -p hertz-parser --test parser_regressions parser_rejects_malformed_parameters
+cargo test -p hertz-parser --test malformed_function_signatures rejects_missing_parameter_delimiter_with_source_location
 ```
 
 When a crate has no integration-test target with that name, use its unit-test filter instead:
 ```sh
-cargo test -p hertz-parser parser_rejects_malformed_parameters
+cargo test -p hertz-parser rejects_missing_parameter_delimiter_with_source_location
 ```
 
 For compile-only checks, use:
