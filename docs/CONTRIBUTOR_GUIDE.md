@@ -15,6 +15,42 @@ Hertz uses a selected Python-style syntax profile; its compiler and runtime are 
 4. Run ./scripts/dev-setup.sh.
 5. Run ./scripts/validate.sh before submitting.
 
+## Focused Cargo testing
+
+Run commands from the repository root. Cargo workspace members are declared in the root Cargo.toml.
+
+List workspace packages:
+```sh
+cargo metadata --no-deps --format-version 1
+```
+
+Run every unit and integration test in one workspace crate:
+```sh
+cargo test -p hertz-parser
+```
+
+Run a single named integration test. Replace `parser_rejects_malformed_parameters` with the exact Rust test function name:
+```sh
+cargo test -p hertz-parser --test parser_regressions parser_rejects_malformed_parameters
+```
+
+When a crate has no integration-test target with that name, use its unit-test filter instead:
+```sh
+cargo test -p hertz-parser parser_rejects_malformed_parameters
+```
+
+For compile-only checks, use:
+```sh
+cargo check -p hertz-parser --all-targets
+```
+
+Before submitting changes, run the full repository validation entry point:
+```sh
+./scripts/validate.sh
+```
+
+The focused commands establish only the selected crate/test result on the current host. They do not qualify other platforms, generated native executables, release archives or installers. Do not claim such validation unless the relevant hosted workflow and artifact smoke tests have passed.
+
 ## Architecture
 - crates/: compiler, runtime and tooling workspace crates.
 - docs/: language design, compatibility, RFCs, architecture and policies.
