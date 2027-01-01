@@ -68,3 +68,14 @@ The v0.0.6 machine-readable matrix is authoritative for staged capability status
 ## Evidence rule
 
 Promote a capability only when the exact release commit passes source tests, native compile/link/run tests and each declared target's hosted qualification. A Rust runtime unit test does not prove Hertz source-level feature support.
+
+## Implementation references
+
+The phase boundaries above can be audited against these v0.0.6 implementation entry points:
+
+- Lexing, parsing and AST construction: [lexer.rs](../crates/hertz-parser/src/lexer.rs), [parser.rs](../crates/hertz-parser/src/parser.rs), [ast.rs](../crates/hertz-parser/src/ast.rs).
+- Static semantic analysis and current module/class/ownership foundations: [semantic lib.rs](../crates/hertz-semantic/src/lib.rs), [module_graph.rs](../crates/hertz-semantic/src/module_graph.rs), [classes.rs](../crates/hertz-semantic/src/classes.rs), [ownership.rs](../crates/hertz-semantic/src/ownership.rs).
+- MIR definitions, verification and lowering: [MIR lib.rs](../crates/hertz-mir/src/lib.rs), [lower.rs](../crates/hertz-mir/src/lower.rs).
+- Native code generation and host linking: [codegen lib.rs](../crates/hertz-codegen/src/lib.rs), [linker lib.rs](../crates/hertz-linker/src/lib.rs).
+
+These links identify the implementation layers to inspect; they are not feature-completion evidence. The evidence rule above still requires tests and native execution for every claimed supported capability.
