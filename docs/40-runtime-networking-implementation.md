@@ -1,6 +1,6 @@
 # Runtime networking implementation status
 
-**Milestone:** v0.0.6 development. **Status:** partial internal implementation; not release-ready.
+**Milestone:** v0.0.6 development. **Status:** partial Rust-internal implementation; not exposed to generated Hertz programs; not release-ready.
 
 ## Implemented in the Rust runtime
 
@@ -8,7 +8,7 @@
 - `hertz_runtime::network::TcpStream`: owned stream, connect with timeout, peer address, read/write timeouts, bounded read, write-all, flush and shutdown.
 - `hertz_runtime::http::parse_request`: bounded HTTP/1.0 and HTTP/1.1 request-line/header parsing and Content-Length body framing.
 - `hertz_runtime::http::serialize_response`: response serialization with computed Content-Length and CR/LF injection rejection for reason and content-type fields.
-- Loopback transfer, bounded-read, parser-boundary and response-serialization tests.
+- Loopback transfer, bounded-read, parser-boundary and response-serialization test code is present; execution evidence must be recorded against the exact candidate commit.
 
 ## Deliberate limitations
 
