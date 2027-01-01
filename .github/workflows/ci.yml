@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, staging, develop, feat/v0.0.3-rust-native-toolchain, feat/v0.0.4-foundations, work/v0.0.4-hz-cli, work/v0.0.5-rust-frontend]
+    branches: [main, staging, develop, v0.0.6, feat/v0.0.3-rust-native-toolchain, feat/v0.0.4-foundations, work/v0.0.4-hz-cli, work/v0.0.5-rust-frontend]
   workflow_dispatch:
 permissions:
   contents: read
