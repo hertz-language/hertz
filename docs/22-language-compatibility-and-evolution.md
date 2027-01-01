@@ -81,3 +81,13 @@ Language grammar, static semantics, runtime ABI, standard-library API and packag
 ## 8. Release evidence
 
 A release may advertise only capabilities supported by tests on the exact release commit and declared target matrix. The release record must include compiler version, grammar reference, parser ownership/status, feature matrix, tests, platform artifacts and known deviations. If evidence is missing, the feature remains partial or unsupported.
+## 9. Normative status and specification authority
+
+This policy defines the compatibility vocabulary and change-control process. It is not, by itself, a complete normative language specification. Until a release-specific normative specification is published, the following authority order applies:
+
+1. The exact release's machine-readable compatibility matrix defines which stages are claimed for each feature.
+2. Accepted RFCs define the approved design for new or changed syntax, static semantics, runtime ABI, package format and public library APIs.
+3. Executable conformance tests and native compile/link/run evidence on the declared target matrix determine whether an implementation claim is verified.
+4. Human-readable guides explain the above contracts and must not broaden them.
+
+For v0.x, changes that break documented language, runtime, ABI or package behavior may be made only with explicit release notes, migration guidance where practical, updated conformance evidence and a compatibility-matrix update. A feature is not normative merely because it appears in a roadmap, task inventory, prototype API or implementation branch.
