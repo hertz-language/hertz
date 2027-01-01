@@ -14,11 +14,14 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 | Supported scalar comparisons | Yes | Yes | Yes | Yes | No |
 | `if` / `else`, `while` | Yes | Yes | Yes | Yes | No |
 | `main() -> int` entrypoint | Yes | Yes | Yes | Yes | No |
-| `float` | Yes | Yes | Yes (MIR payload only) | No | No |
+| `float` | Yes | Yes | Yes | Yes (machine-readable matrix; hosted gates pending) | No |
 | `Any` | Yes | Yes (explicit dynamic escape hatch) | No | No | No |
 | `object` | Yes | Yes (safe top-type assignability) | No | No | No |
-| `str`, `bytes` | Yes | Partial type algebra only | No | No | No |
-| Collections, classes, imports, exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No | No |
+| `str`, `bytes` | Yes | Partial type algebra and Rust runtime value primitives | No source-to-native lowering | No | Rust-internal only |
+| Collections | Grammar-dependent | Runtime primitives internal; source checking partial | No source-to-native lowering | No | Rust-internal only |
+| Class declarations | Yes | Declaration/annotation checks partial | No | No | No |
+| Imports/modules | Yes | Graph/export checks partial; imported names not injected into call-site scopes | No | No | No |
+| Exceptions, async, generators, comprehensions | Grammar-dependent | No | No | No | No |
 | I/O and standard library | No API contract | No | No | No | No |
 | Package manager, formatter, LSP, test runner | N/A | N/A | N/A | No | No |
 
@@ -39,15 +42,29 @@ This document is the human-readable view of [`compatibility-matrix.json`](compat
 
 ## Runtime and package compatibility
 
-Hertz v0.0.5 development does not claim compatibility with Python standard-library modules, third-party Python packages, or CPython native extensions. Package-level compatibility requires explicit versioned integration tests and ABI/runtime support. The package compatibility table is intentionally untested; see the JSON matrix for current details.
+Hertz v0.0.6 is experimental and does not claim compatibility with Python standard-library modules, third-party Python packages, or CPython native extensions. Runtime primitives present in Rust are not source-level APIs until generated-code ABI and module integration are verified. Package-level compatibility requires explicit versioned integration tests and ABI/runtime support. The package compatibility table is intentionally untested; see the JSON matrix for current details.
 
 ## Semantic limitations
 
 - `int` is signed 64-bit two's-complement with wrapping arithmetic, not Python arbitrary precision.
 - Boolean conditions are strict `bool`; explicit `Any` can pass static checking for dynamic truthiness, but the native backend rejects it. General Python truthiness is not implemented.
 - Integer true division, floor division and modulo are not natively lowered.
-- `float`, strings, collections, I/O and imports are not executable.
+- `float` is recorded as native-lowered/executable in the machine-readable v0.0.6 matrix; hosted qualification remains pending. Strings, collections, I/O and imports are not yet qualified as complete source-to-native features.
 - The executable entrypoint is `main() -> int` with no parameters.
 - Unsupported constructs must produce a diagnostic; there is no Python, CPython, C, GCC or Clang fallback.
 
-The v0.0.4 executable subset remains the native execution baseline. v0.0.5 adds explicit Any/object type semantics and basic local inference; Any and object remain unsupported by native code generation. See `18-v0.0.3-subset-semantics.md` and `19-v0.0.3-release-scope.md` for the historical executable contract.
+The v0.0.6 machine-readable matrix is authoritative for staged capability status. Internal Rust runtime primitives, class declaration checks and module graph inspection do not imply Hertz-source execution. Any and object remain unsupported by native code generation. See `18-v0.0.3-subset-semantics.md` and `19-v0.0.3-release-scope.md` for the historical executable contract.
+
+
+## v0.0.6 implementation boundary
+
+- Rust runtime types for strings, bytes and selected collections do not mean these features are fully lowered from Hertz source or linked into native programs.
+- TCP/HTTP helpers are internal Rust APIs. There is no stable generated-code ABI exposing networking to Hertz source.
+- Module graph and class declaration facilities are partial. Imported symbols are not yet injected into semantic call-site scopes; cross-module native linking and class instances/constructors/dispatch remain incomplete.
+- Ownership MIR has move/borrow/liveness/drop foundations, but full soundness and native ownership/drop ABI remain incomplete.
+- Some authored tests are explicitly marked unexecuted in `task.md`; source presence and authored tests are not release evidence.
+- Windows hosted native qualification and actual clean-environment artifact installation remain required. A musl CLI artifact does not establish generated Hertz program linking on musl.
+
+## Evidence rule
+
+Promote a capability only when the exact release commit passes source tests, native compile/link/run tests and each declared target's hosted qualification. A Rust runtime unit test does not prove Hertz source-level feature support.
