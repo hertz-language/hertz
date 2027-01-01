@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "release": "0.0.6-planned",
+  "status": "partial-runtime-primitives-implemented-in-rust; generated-code-abi-and-hertz-source-integration-incomplete",
+  "note": "Additional Rust-internal runtime operations now cover bytes concatenation, tuple access, dictionary mutation, Unicode string slicing, byte slicing, bounded JSON parse/serialize, URL component/query parsing, and stricter HTTP header validation. These APIs are not yet callable from generated Hertz programs. This is not a release candidate.",
+  "baseline": "0.0.5",
+  "target_runtime_features": [
+    {
+      "feature": "versioned generated-code runtime ABI",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "owned UTF-8 strings",
+      "required": true,
+      "status": "internal-value-and-slicing-only"
+    },
+    {
+      "feature": "owned byte buffers",
+      "required": true,
+      "status": "internal-value-concatenation-and-slicing-only"
+    },
+    {
+      "feature": "list and map runtime operations",
+      "required": true,
+      "status": "internal-value-list-and-dictionary-operations-only"
+    },
+    {
+      "feature": "explicit result and I/O error values",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "Hertz source imports and standard-library linking",
+      "required": true,
+      "status": "not-implemented"
+    },
+    {
+      "feature": "JSON encoding and decoding",
+      "required": true,
+      "status": "rust-internal-bounded-json-parser-and-serializer; no-hertz-abi"
+    },
+    {
+      "feature": "URL and query parsing",
+      "required": true,
+      "status": "rust-internal-url-component-and-query-parser; no-hertz-abi"
+    },
+    {
+      "feature": "TCP listener and stream API",
+      "required": true,
+      "status": "rust-internal-api-and-loopback-tests; no-hertz-abi"
+    },
+    {
+      "feature": "HTTP/1.1 parser and serializer",
+      "required": true,
+      "status": "rust-internal-bounded-subset-with-negative-tests; no-hertz-abi"
+    },
+    {
+      "feature": "Linux x86_64 networking backend",
+      "required": true,
+      "status": "rust-std-backend-tested-loopback; no-hertz-source-test"
+    },
+    {
+      "feature": "Windows x86_64 networking backend",
+      "required": true,
+      "status": "not-implemented"
+    }
+  ],
+  "release_gate": "A Hertz .hz program must import the standard-library APIs, bind loopback, accept and answer a real HTTP request, and perform JSON encode/decode on each claimed target. Internal Rust unit tests alone do not satisfy this gate."
+}

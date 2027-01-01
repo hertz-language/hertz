@@ -1,0 +1,20 @@
+[package]
+name = "hertz-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+unicode-ident = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+[dev-dependencies]
+serde_json = "1.0"
+
+
+[dependencies.hertz-diagnostics]
+path = "../hertz-diagnostics"

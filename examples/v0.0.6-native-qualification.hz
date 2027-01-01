@@ -1,0 +1,19 @@
+def add(left: int, right: int) -> int:
+    return left + right
+
+
+def scale(value: float) -> float:
+    return value * 2.5
+
+
+def main() -> int:
+    total: int = add(10, 20)
+    scaled: float = scale(4.0)
+    index: int = 0
+    while index < 3:
+        index = index + 1
+    if total == 30:
+        if scaled == 10.0:
+            if index == 3:
+                return 0
+    return 1

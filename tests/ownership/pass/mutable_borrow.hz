@@ -1,0 +1,4 @@
+def main() -> int:
+    owner: int = 7
+    view: MutableBorrow[int] = borrow_mut(owner)
+    return deref(view)

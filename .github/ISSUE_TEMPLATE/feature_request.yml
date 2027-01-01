@@ -1,0 +1,40 @@
+name: Feature or RFC proposal
+description: Propose a compiler, language, runtime or tooling improvement.
+title: "[RFC]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "RFC review is required before changes to syntax, semantics, typing rules, runtime ABI, package format or public standard-library APIs."
+  - type: dropdown
+    id: category
+    attributes:
+      label: Change category
+      options: [language syntax, language semantics, type system, runtime ABI, ownership and borrowing, standard library API, package format, compiler implementation, tooling, documentation]
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and motivating use case
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design, alternatives and compatibility impact
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Python-style Hertz examples
+      description: Do not propose custom fn/let/brace syntax.
+    validations:
+      required: true
+  - type: textarea
+    id: implementation
+    attributes:
+      label: Implementation and validation plan
+    validations:
+      required: true

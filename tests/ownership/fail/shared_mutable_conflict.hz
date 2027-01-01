@@ -1,0 +1,5 @@
+def main() -> int:
+    owner: int = 7
+    shared: Borrow[int] = borrow(owner)
+    exclusive: MutableBorrow[int] = borrow_mut(owner)
+    return deref(shared)

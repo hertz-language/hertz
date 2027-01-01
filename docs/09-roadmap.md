@@ -13,13 +13,13 @@
 - [ ] Implement lexer, parser, AST and diagnostics.
 - [ ] Implement name resolution and module graph.
 - [ ] Specify primitive types, functions, structs, enums and control flow.
-- [ ] Implement static type checker with positive and negative conformance tests.
+- [-] Implement static type checker: type algebra and typed HIR checker prototypes exist; AST lowering and full conformance remain pending.
 
 ## Stage 2 — Typed IR and native backend
 
-- [ ] Define verified backend-neutral typed IR.
-- [ ] Compare LLVM and Cranelift with reproducible compiler spikes.
-- [ ] Implement first native backend and debug metadata.
+- [-] Define verified backend-neutral typed IR: initial semantic IR exists; verifier, source-AST lowering and MIR remain pending.
+- [-] Compare LLVM and Cranelift: Cranelift object-code prototype exists; reproducible benchmark and cross-platform evaluation remain pending.
+- [-] Implement first native backend: Cranelift emits restricted integer/bool object code; complete lowering, linking, runtime ABI and debug metadata remain pending.
 - [ ] Produce a standalone native executable without CPython installed.
 
 ## Stage 3 — Independent runtime

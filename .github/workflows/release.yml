@@ -1,29 +1,268 @@
 name: Release
 on:
   push:
-    tags: ["v*.*.*"]
+    tags: ["v0.0.6"]
 permissions:
   contents: write
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build ${{ matrix.asset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            toolchain: 1.100.1
+            asset: hz-linux-x86_64
+            archive: tar.gz
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            toolchain: 1.100.1
+            asset: hz-linux-x86_64-musl
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            toolchain: 1.100.1-x86_64-pc-windows-msvc
+            asset: hz-windows-x86_64
+            archive: zip
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Validate machine-readable compatibility matrix
+        run: node -e "JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json', 'utf8'))"
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - run: cargo test --workspace --all-features
-      - run: cargo build --workspace --release
-      - name: Package prototype CLI
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils libc6-dev
+      - if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Verify source and tests
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --all-targets --all-features --no-fail-fast
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Build release binary
+        run: cargo build --workspace --release --target ${{ matrix.target }}
+      - name: Native compiler smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ./target/${{ matrix.target }}/release/hz doctor
+          ./target/${{ matrix.target }}/release/hz parse examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz check examples/hello.hz
+          ./target/${{ matrix.target }}/release/hz parse examples/v0.0.6-native-qualification.hz
+          ./target/${{ matrix.target }}/release/hz check examples/v0.0.6-native-qualification.hz
+          set +e
+          ./target/${{ matrix.target }}/release/hz run examples/hello.hz
+          hello_status=$?
+          ./target/${{ matrix.target }}/release/hz run examples/v0.0.6-native-qualification.hz
+          qualification_status=$?
+          set -e
+          test "$hello_status" -eq 42
+          test "$qualification_status" -eq 0
+          for executable in examples/hello.hz-bin examples/v0.0.6-native-qualification.hz-bin; do
+            if ldd "$executable" | grep -qi python; then
+              echo "Unexpected CPython dependency in $executable" >&2
+              exit 1
+            fi
+          done
+      - name: Windows native compiler smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $Hz = "./target/${{ matrix.target }}/release/hz.exe"
+          function Invoke-HzChecked([string[]]$Arguments) {
+            & $Hz @Arguments
+            if ($LASTEXITCODE -ne 0) { throw "hz $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
+          }
+          Invoke-HzChecked @("doctor")
+          Invoke-HzChecked @("parse", "examples/hello.hz")
+          Invoke-HzChecked @("check", "examples/hello.hz")
+          Invoke-HzChecked @("parse", "examples/v0.0.6-native-qualification.hz")
+          Invoke-HzChecked @("check", "examples/v0.0.6-native-qualification.hz")
+          & $Hz run examples/hello.hz
+          $helloExitCode = $LASTEXITCODE
+          if ($helloExitCode -ne 42) { throw "Hello native execution smoke test failed: $helloExitCode" }
+          & $Hz run examples/v0.0.6-native-qualification.hz
+          $qualificationExitCode = $LASTEXITCODE
+          if ($qualificationExitCode -ne 0) { throw "v0.0.6 native qualification failed: $qualificationExitCode" }
+          $dependencies = (& dumpbin /DEPENDENTS examples/v0.0.6-native-qualification.hz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in native executable" }
+      - name: Package Linux archive
+        if: runner.os == 'Linux'
         run: |
           mkdir -p dist
-          cp target/release/hertz dist/hertz-linux-x86_64
-          tar -czf dist/hertz-linux-x86_64.tar.gz -C dist hertz-linux-x86_64
-          sha256sum dist/hertz-linux-x86_64.tar.gz > dist/SHA256SUMS
+          cp target/${{ matrix.target }}/release/hz dist/hz
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C dist hz | gzip -n > ${{ matrix.asset }}.tar.gz
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C dist hz | gzip -n > ${{ matrix.asset }}.repro.tar.gz
+          cmp ${{ matrix.asset }}.tar.gz ${{ matrix.asset }}.repro.tar.gz
+          rm ${{ matrix.asset }}.repro.tar.gz
+          sha256sum ${{ matrix.asset }}.tar.gz > ${{ matrix.asset }}.tar.gz.sha256
+          sha256sum -c ${{ matrix.asset }}.tar.gz.sha256
+          mkdir -p verify
+          tar -xzf ${{ matrix.asset }}.tar.gz -C verify
+          chmod +x verify/hz
+          ./verify/hz doctor
+          set +e
+          ./verify/hz run examples/hello.hz
+          hello_status=$?
+          ./verify/hz run examples/v0.0.6-native-qualification.hz
+          qualification_status=$?
+          set -e
+          test "$hello_status" -eq 42
+          test "$qualification_status" -eq 0
+          if ldd examples/v0.0.6-native-qualification.hz-bin | grep -qi python; then
+            echo "Unexpected CPython dependency in packaged executable" >&2
+            exit 1
+          fi
+          if ldd verify/hz > compiler-dependencies.txt 2>&1; then
+            if grep -qi python compiler-dependencies.txt; then
+              echo "Unexpected CPython dependency in Hertz compiler" >&2
+              exit 1
+            fi
+          elif ! grep -Eqi 'not a dynamic executable|statically linked' compiler-dependencies.txt; then
+            cat compiler-dependencies.txt
+            exit 1
+          fi
+          test "$(tar -tzf ${{ matrix.asset }}.tar.gz)" = "hz"
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/hz.exe" "dist/hz.exe"
+          [System.IO.File]::SetLastWriteTimeUtc((Resolve-Path "dist/hz.exe"), [DateTime]::new(1980, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+          Push-Location dist
+          Compress-Archive -Path hz.exe -DestinationPath "../${{ matrix.asset }}.zip" -Force
+          Compress-Archive -Path hz.exe -DestinationPath "../${{ matrix.asset }}.repro.zip" -Force
+          Pop-Location
+          $firstArchiveHash = (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash
+          $secondArchiveHash = (Get-FileHash "${{ matrix.asset }}.repro.zip" -Algorithm SHA256).Hash
+          if ($firstArchiveHash -ne $secondArchiveHash) { throw "Windows archive packaging is not reproducible" }
+          Remove-Item "${{ matrix.asset }}.repro.zip"
+          (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower() + "  ${{ matrix.asset }}.zip" | Set-Content "${{ matrix.asset }}.zip.sha256"
+          $expected = (Get-Content "${{ matrix.asset }}.zip.sha256").Split(' ')[0]
+          $actual = (Get-FileHash "${{ matrix.asset }}.zip" -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "Windows archive checksum mismatch" }
+          Expand-Archive -Path "${{ matrix.asset }}.zip" -DestinationPath verify -Force
+          $PSNativeCommandUseErrorActionPreference = $false
+          $VerifyHz = "./verify/hz.exe"
+          function Invoke-VerifyHzChecked([string[]]$Arguments) {
+            & $VerifyHz @Arguments
+            if ($LASTEXITCODE -ne 0) { throw "Packaged hz $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
+          }
+          Invoke-VerifyHzChecked @("doctor")
+          Invoke-VerifyHzChecked @("parse", "examples/v0.0.6-native-qualification.hz")
+          Invoke-VerifyHzChecked @("check", "examples/v0.0.6-native-qualification.hz")
+          & $VerifyHz run examples/hello.hz
+          $helloExitCode = $LASTEXITCODE
+          if ($helloExitCode -ne 42) { throw "Packaged Windows hello smoke test failed: $helloExitCode" }
+          & "./verify/hz.exe" run examples/v0.0.6-native-qualification.hz
+          $qualificationExitCode = $LASTEXITCODE
+          if ($qualificationExitCode -ne 0) { throw "Packaged Windows qualification failed: $qualificationExitCode" }
+          $dependencies = (& dumpbin /DEPENDENTS examples/v0.0.6-native-qualification.hz-bin.exe | Out-String)
+          if ($dependencies -match "python") { throw "Unexpected CPython dependency in packaged executable" }
+          $compilerFiles = @(Get-ChildItem verify -Recurse -File)
+          if ($compilerFiles.Count -ne 1 -or $compilerFiles[0].Name -ne "hz.exe") { throw "Unexpected file in Windows compiler archive" }
+          $compilerDependencies = (& dumpbin /DEPENDENTS verify/hz.exe | Out-String)
+          if ($compilerDependencies -match "python") { throw "Unexpected CPython dependency in Hertz compiler" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.${{ matrix.archive }}
+            ${{ matrix.asset }}.${{ matrix.archive }}.sha256
+          if-no-files-found: error
+      - name: Upload Linux installer
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hz-linux-installer
+          path: scripts/install-hz.sh
+          if-no-files-found: error
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hz-windows-installer
+          path: scripts/install-hz.ps1
+          if-no-files-found: error
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            dist/hertz-linux-x86_64.tar.gz
-            dist/SHA256SUMS
-          body: "Experimental specification/prototype only. This artifact is a status CLI, not a compiler, runtime, or migration tool."
+          files: dist/*
+          body: |
+            Hertz v0.0.6 is a practical foundational compiler release for Linux x86_64 (glibc and musl) and Windows x86_64. It provides a selected typed Python-style syntax profile, strict static checking, scalar locals, direct same-module calls, supported control flow, and the documented native int/bool/binary64 float subset. Function parameters and return types require explicit annotations. Any and object are not natively executable. The CLI uses the Hertz-owned Rust lexer/parser/AST; this is not full Python grammar or runtime compatibility. Advanced borrowing/NLL, managed-value ABI, strings/bytes, collections, closures, multi-module linking, executable classes and Hertz-source standard-library APIs are deferred to v0.0.7. Linux native linking requires GNU ld and glibc development startup objects; Windows native linking requires the MSVC linker and Windows SDK. Each platform artifact is published only after its CI build and native smoke tests pass.
+  verify-published:
+    name: Verify published release (${{ matrix.os }})
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release download directory (Linux)
+        if: runner.os == 'Linux'
+        run: mkdir -p dist
+      - name: Prepare release download directory (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force dist | Out-Null
+      - name: Download actual GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" --dir dist
+      - name: Verify Linux published checksum, install and execute
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for checksum in dist/*.sha256; do
+            (cd dist && sha256sum --check "$(basename "$checksum")")
+          done
+          tar -tzf dist/hz-linux-x86_64.tar.gz
+          export HERTZ_INSTALL_DIR="$RUNNER_TEMP/hz-install"
+          sh scripts/install-hz.sh "$GITHUB_REF_NAME"
+          "$HERTZ_INSTALL_DIR/hz" --version
+          "$HERTZ_INSTALL_DIR/hz" doctor
+          "$HERTZ_INSTALL_DIR/hz" run "$GITHUB_WORKSPACE/examples/v0.0.6-native-qualification.hz"
+      - name: Verify Windows published checksum, install and execute
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = "dist/hz-windows-x86_64.zip"
+          $checksum = "$archive.sha256"
+          $expected = ((Get-Content -Raw $checksum).Trim() -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Published Windows archive checksum mismatch" }
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/hz-published-archive" -Force
+          if (-not (Test-Path "$env:RUNNER_TEMP/hz-published-archive/hz.exe")) { throw "Published archive does not contain hz.exe" }
+          $installDir = "$env:RUNNER_TEMP/hz-installed"
+          & ./scripts/install-hz.ps1 -Version "$env:GITHUB_REF_NAME" -InstallDir $installDir
+          $hz = Join-Path $installDir "hz.exe"
+          & $hz --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed hz --version failed" }
+          & $hz doctor
+          if ($LASTEXITCODE -ne 0) { throw "Installed hz doctor failed" }
+          & $hz run examples/v0.0.6-native-qualification.hz
+          if ($LASTEXITCODE -ne 0) { throw "Installed Windows native qualification fixture failed" }

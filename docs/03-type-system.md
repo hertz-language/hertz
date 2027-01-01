@@ -1,52 +1,89 @@
-# 03 — Type system (proposal)
+# Hertz static type system
 
-## Objectives
-- Static checking for Hertz code.
-- Familiarity with Python annotation conventions.
-- Sufficient type information for native code generation.
-- Safe, explicit interaction with dynamic Python objects.
-- Interoperation with .pyi stubs and package typing metadata.
+**Language policy:** Hertz is a strictly statically typed language with Python-style syntax. It is not intended to implement all Python syntax or Python runtime behavior.
 
-## Proposed type families
+## Core rules
 
-| Family | Proposed examples | Notes |
-|---|---|---|
-| Boolean | bool | Boolean semantics must be specified |
-| Integers | i8, i16, i32, i64, unsigned equivalents | Fixed-width; overflow policy required |
-| Python integer | int / PyInt pending naming | Arbitrary precision; Python-compatible |
-| Floating point | f32, f64 | IEEE behavior and conversions |
-| Text | str | Interop with Python strings |
-| Bytes | bytes | Python-compatible bytes |
-| Collections | list[T], dict[K, V], set[T] | Decide native versus Python-backed representations |
-| Tuples | tuple[T, ...] | Fixed and variadic forms |
-| Optional | T or None | Nullable value representation |
-| Union | T or U | Tagged or boxed representation |
-| Functions | Callable[[A], B] | Calling convention and closures |
-| Dynamic Python | PyObject | Reference to a Python object |
-| Generics | TypeVar, parameterized types | Monomorphization or runtime representation TBD |
-| Protocols | Structural contracts | Static checking and Python runtime behavior differ |
+1. Every function parameter and return type must have an explicit annotation.
+2. Local variables may omit annotations when their type can be inferred unambiguously from the initializer.
+3. An inferred local retains that type. Later incompatible assignments are compile-time errors.
+4. An unresolved type is an error. The compiler never silently converts an unknown type into Any.
+5. Any is the only explicit dynamic escape hatch. It is a predeclared Hertz type name, requires no import, and is never inferred.
+6. Any is permissive for static assignment and operation checking, like TypeScript any / Python typing.Any. Its use is visible in source and should be minimized.
+7. object is a predeclared safe top type, not a dynamic escape hatch. It accepts statically known values but type-specific operations require narrowing; general narrowing is not implemented yet.
+8. Ownership and borrowing rules apply to Any values. Dynamic typing never disables move/borrow checking.
+9. Type checking, typed IR lowering and native backend support are separate. A type-correct Any value may still be rejected by a backend that does not implement its dynamic representation.
 
-## Python integer distinction
-Python int is arbitrary precision. Hertz fixed-width integers such as i64 are not equivalent. The compiler must never silently substitute an i64 for a Python integer where overflow or identity semantics can be observed.
+## Examples
 
-## Inference
-Inference may derive local types from literals, expressions, control-flow and function signatures. Public API boundaries should have explicit or exported signatures to make inter-module compilation stable.
+### Explicit function signatures and inferred locals
 
-## Dynamic interop
-Python values should enter Hertz through an explicit dynamic type such as PyObject. Operations on such values use Python semantics unless narrowed by a valid checked conversion. A failed guard must raise the appropriate error or use a defined generic path; it must not produce incorrect native behavior.
+~~~python
+def calculate_total(price: float, quantity: int) -> float:
+    total = price * quantity
+    return total
+~~~
 
-## Type stubs
-- Read existing .pyi files where possible.
-- Read py.typed package markers and typing metadata.
-- Allow external Hertz stub packages without modifying third-party source.
-- Track stub version and dependency version.
-- Do not assume annotations in Python libraries are correct or complete.
+The compiler infers total as float. Function parameters and the return type remain explicitly annotated.
 
-## Open questions
-- Variance and bounds for generics.
-- Protocol runtime checks.
-- Nullability and None behavior.
-- Integer overflow semantics.
-- Mutability and alias analysis.
-- Ownership model for native values.
-- How overloads and decorators affect compiled signatures.
+### Strict assignment checking
+
+~~~python
+def main() -> int:
+    count = 42
+    count = "forty-two"  # compile-time type error
+    return count
+~~~
+
+The first assignment fixes count as int. A later str assignment is rejected.
+
+### Explicit dynamic escape hatch
+
+~~~python
+def echo(value: Any) -> Any:
+    result = value + 1
+    return result
+~~~
+
+Within the supported expression forms, Any opts this value and operations involving it out of ordinary static type verification. Any propagates through expressions unless a typed boundary constrains it. The compiler must not infer Any for an unannotated or unresolved value.
+
+### Any versus object
+
+~~~python
+def dynamic(value: Any) -> Any:
+    return value + 1
+
+def identity(value: object) -> object:
+    return value
+~~~
+
+Any permits unchecked operations within the supported expression forms. object does not; it currently supports safe assignment and identity flow, while narrowing remains future work.
+
+## Current implementation status
+
+The current compiler implements a restricted scalar type checker. The type algebra recognizes Any, Any compatibility is modeled in semantic checking, and simple local inference is implemented for supported scalar expressions. Native dynamic-value representation and Any code generation are not implemented; the native backend rejects Any explicitly. The semantic frontend consumes the Hertz-owned AST. The parser remains intentionally limited to the selected source profile.
+
+| Capability | Status |
+|---|---|
+| Strict scalar type checking | Implemented for the documented subset |
+| Explicit Any type algebra | Implemented |
+| Any static compatibility | Implemented for supported semantic IR |
+| Any native runtime representation | Not implemented |
+| Any native code generation | Rejected explicitly |
+| Inferred scalar local declarations | Implemented for supported expressions |
+| Function parameter/return annotations | Required |
+| object as safe top type | Implemented in type algebra |
+| object narrowing | Not implemented |
+| Full generic / union / protocol system | Planned |
+
+## Integer semantics
+
+Hertz currently uses signed 64-bit two's-complement integer values with wrapping arithmetic in the supported backend. This is a deliberate Hertz semantic choice, not Python arbitrary-precision integer behavior.
+
+## Dynamic interoperability
+
+Any is a Hertz type-system escape hatch, not a CPython object or PyObject bridge. Hertz does not embed CPython, invoke Python as a fallback, or load CPython extensions. A future dynamic runtime representation must define allocation, ownership, runtime checks, error propagation and ABI stability before Any values can be natively executed.
+
+## Deferred type-system work
+
+Generic constraints, overload resolution, flow-sensitive narrowing, complete definite-assignment analysis, module/class scopes, closures, type stubs, structural protocols, union narrowing, object narrowing and broad inference remain future work. Each feature requires a specification, positive and negative tests, ownership rules and a backend capability entry.
