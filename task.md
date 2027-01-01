@@ -1177,3 +1177,17 @@ Ownership is complete for v0.0.6 only when all of the following are true:
 - [x] Recognize declared nominal class types in field/method annotations and top-level function/local annotations, including forward references.
 - [x] Reject unknown class annotation names.
 - [ ] Class construction, field access/mutation, method dispatch and native object codegen remain pending.
+
+## GitHub-only issue implementation checkpoint — 2027-01-01
+
+This checkpoint records repository edits made through GitHub APIs. It does not imply local Rust execution, lint, native execution, website build or hosted target qualification.
+
+- [x] Add implementation references for parser, semantic analysis, MIR, codegen and linker to the compatibility matrix. Commit: `1f49c963aa30548e01529cc94459ccdcc0677dac`.
+- [x] Document focused Cargo package, named test and workspace validation commands in the contributor guide. Commit: `bb7fd0df3f33c0d56dd5cba1980c48fa4aa4a1db`. Local command execution is still required before claiming command validation.
+- [x] Add malformed function signature regression tests for missing parameter separators, empty annotations and missing suites. Commits: `93dfaf7f591d4cdc8b621f6d36d11bf2f407acf1`, `96e9472281b3ca48cbc1a129ff257e5da7ed861a`. Parser test execution is pending.
+- [x] Add scalar if/else and while native CLI regression tests with expected exit code. Commit: `81fc4fe06adafc81dff90f076c3d235bea1d7a3c`. Native execution is pending.
+- [x] Clarify specification authority and normative status for v0.x. Commit: `c3748f3e1c7a58e5d5f6839f4fcf808313391d73`.
+
+Do not mark issues #9 or #11 completed until the parser/native tests run successfully on the candidate commit. Issue #10 documentation has been added; its commands must still be checked on the pinned Rust toolchain before closure. Issue #13 was closed after the matrix gained phase-level implementation references.
+
+Website issue #7 is handled in a separate PR in `hertz-language/hertz-website`; it is not part of this compiler branch.
