@@ -8,7 +8,10 @@ fn binary() -> PathBuf {
 }
 
 fn fixture_dir() -> PathBuf {
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let path = std::env::temp_dir().join(format!("hertz-control-flow-{nonce}"));
     fs::create_dir_all(&path).unwrap();
     path
@@ -45,7 +48,11 @@ fn scalar_control_flow_example_is_accepted_by_parser_and_semantic_checker() {
     let path = dir.join("example.hz");
     fs::write(&path, source).unwrap();
     for subcommand in ["parse", "check"] {
-        let output = Command::new(binary()).arg(subcommand).arg(&path).output().unwrap();
+        let output = Command::new(binary())
+            .arg(subcommand)
+            .arg(&path)
+            .output()
+            .unwrap();
         assert!(
             output.status.success(),
             "{subcommand}: {}",
